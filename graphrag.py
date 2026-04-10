@@ -1,0 +1,304 @@
+#!/usr/bin/env python
+"""Java GraphRAG CLI
+
+使い方:
+    python graphrag.py <サブコマンド> [オプション]
+
+サブコマンド:
+    setup   Neo4j グラフスキーマ（インデックス・制約）を初期化する
+    ingest  Javaソース・DDL・ドキュメントをグラフに取り込む
+    query   自然言語で影響調査クエリを実行する
+
+各サブコマンドの詳細:
+    python graphrag.py setup --help
+    python graphrag.py ingest --help
+    python graphrag.py query --help
+"""
+
+import argparse
+import json
+import sys
+
+
+# ---------------------------------------------------------------------------
+# setup サブコマンド
+# ---------------------------------------------------------------------------
+
+def cmd_setup(args: argparse.Namespace) -> None:
+    from config.settings import get_settings
+    from graph.neo4j_client import Neo4jClient
+    from graph.schema_setup import setup_schema
+
+    s = get_settings()
+    print(f"Neo4j に接続中: {s.neo4j_uri}")
+    try:
+        with Neo4jClient(s.neo4j_uri, s.neo4j_username, s.neo4j_password) as client:
+            setup_schema(client._driver, embedding_dimensions=s.embedding_dimensions)
+        print("スキーマ初期化完了")
+    except Exception as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# ingest サブコマンド
+# ---------------------------------------------------------------------------
+
+def cmd_ingest(args: argparse.Namespace) -> None:
+    from config.settings import get_settings
+    from embedder.embedding_service import EmbeddingService
+    from graph.graph_builder import GraphBuilder
+    from graph.neo4j_client import Neo4jClient
+    from pipeline.ingestion_pipeline import IngestionConfig, IngestionPipeline
+
+    if not any([args.java_src, args.ddl_dir, args.doc_files, args.bytecode]):
+        print("エラー: 取り込む対象を少なくとも1つ指定してください。", file=sys.stderr)
+        print("  --java-src, --ddl-dir, --doc, --bytecode のいずれかを指定してください。")
+        sys.exit(1)
+
+    s = get_settings()
+    config = IngestionConfig(
+        java_source_dir=args.java_src,
+        ddl_dir=args.ddl_dir,
+        document_paths=args.doc_files,
+        doc_type=args.doc_type,
+        schema_name=args.schema,
+        bytecode_classpath=args.bytecode,
+        soot_jar_path=args.soot_jar,
+    )
+
+    print("取り込みパイプラインを開始します...")
+    if args.java_src:
+        print(f"  Javaソース: {args.java_src}")
+    if args.ddl_dir:
+        print(f"  DDLディレクトリ: {args.ddl_dir}")
+    if args.doc_files:
+        print(f"  ドキュメント: {', '.join(args.doc_files)}")
+    if args.bytecode:
+        print(f"  バイトコード: {args.bytecode}")
+    print()
+
+    embedding_service = EmbeddingService(
+        api_key=s.llm_api_key,
+        base_url=s.llm_base_url,
+        model=s.embedding_model,
+        dimensions=s.embedding_dimensions,
+        batch_size=s.embedding_batch_size,
+    )
+
+    try:
+        with Neo4jClient(s.neo4j_uri, s.neo4j_username, s.neo4j_password) as client:
+            builder = GraphBuilder(client)
+            pipeline = IngestionPipeline(builder, embedding_service, config)
+            summary = pipeline.run()
+    except Exception as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    print("取り込み完了:")
+    print(f"  クラス     : {summary['classes']:>6}")
+    print(f"  メソッド   : {summary['methods']:>6}")
+    print(f"  テーブル   : {summary['tables']:>6}")
+    print(f"  カラム     : {summary['columns']:>6}")
+    print(f"  ドキュメント: {summary['documents']:>6}")
+    print(f"  エッジ     : {summary['edges']:>6}")
+
+
+# ---------------------------------------------------------------------------
+# query サブコマンド
+# ---------------------------------------------------------------------------
+
+def cmd_query(args: argparse.Namespace) -> None:
+    from config.settings import get_settings
+    from embedder.embedding_service import EmbeddingService
+    from graph.neo4j_client import Neo4jClient
+    from query_engine.graph_traversal import GraphTraversal
+    from query_engine.llm_reporter import LLMReporter
+    from query_engine.semantic_search import SemanticSearch
+
+    s = get_settings()
+    embedding_service = EmbeddingService(
+        api_key=s.llm_api_key,
+        base_url=s.llm_base_url,
+        model=s.embedding_model,
+        dimensions=s.embedding_dimensions,
+        batch_size=s.embedding_batch_size,
+    )
+
+    try:
+        with Neo4jClient(s.neo4j_uri, s.neo4j_username, s.neo4j_password) as client:
+            # 1. セマンティック検索
+            searcher = SemanticSearch(client, embedding_service)
+            seed_results = searcher.search(
+                args.question,
+                node_types=args.types,
+                top_k=args.top_k,
+            )
+
+            seed_node_ids = [r.node_id for r in seed_results]
+            seed_nodes_dicts = [
+                {"id": r.node_id, "type": r.node_type, "score": round(r.score, 4)}
+                for r in seed_results
+            ]
+
+            # 2. グラフ探索（Methodノードが起点のとき呼び出し元を辿る）
+            traversal = GraphTraversal(client)
+            method_ids = [r.node_id for r in seed_results if r.node_type == "Method"]
+
+            impacted_nodes: list[dict] = []
+            if method_ids:
+                trav_result = traversal.traverse_calls(
+                    method_ids, direction="INCOMING", depth=args.depth
+                )
+                seen = set(seed_node_ids)
+                for node in trav_result.nodes:
+                    nid = node.get("id") if isinstance(node, dict) else str(node)
+                    if nid and nid not in seen:
+                        seen.add(nid)
+                        impacted_nodes.append({"id": nid, "type": "Method"})
+
+            # 3. 関連ドキュメント・テーブル取得
+            documents = traversal.get_related_documents(seed_node_ids)
+            tables = traversal.get_related_tables(method_ids) if method_ids else []
+
+            # 4. LLMレポート生成
+            report = ""
+            if not args.no_llm:
+                reporter = LLMReporter(
+                    api_key=s.llm_api_key,
+                    base_url=s.llm_base_url,
+                )
+                report = reporter.generate_report(
+                    question=args.question,
+                    seed_nodes=seed_nodes_dicts,
+                    impacted_nodes=impacted_nodes,
+                    documents=documents,
+                    tables=tables,
+                )
+
+    except Exception as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    if args.output_json:
+        output = {
+            "question": args.question,
+            "report": report,
+            "seed_nodes": seed_nodes_dicts,
+            "impacted_nodes": impacted_nodes,
+            "related_documents": [
+                d.get("d", d) if isinstance(d, dict) else d for d in documents
+            ],
+            "related_tables": [
+                t.get("t", t) if isinstance(t, dict) else t for t in tables
+            ],
+        }
+        print(json.dumps(output, ensure_ascii=False, indent=2))
+    else:
+        if report:
+            print(report)
+            print()
+        print("─" * 60)
+        print(f"セマンティック検索ヒット: {len(seed_results)} 件")
+        for r in seed_results[:5]:
+            print(f"  [{r.node_type}] {r.node_id}  (score: {r.score:.4f})")
+        if len(seed_results) > 5:
+            print(f"  ... 他 {len(seed_results) - 5} 件")
+        if impacted_nodes:
+            print(f"影響ノード: {len(impacted_nodes)} 件")
+        if documents:
+            print(f"関連ドキュメント: {len(documents)} 件")
+        if tables:
+            print(f"関連テーブル: {len(tables)} 件")
+
+
+# ---------------------------------------------------------------------------
+# パーサー定義
+# ---------------------------------------------------------------------------
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="graphrag.py",
+        description="Java GraphRAG CLI — ナレッジグラフの構築・検索ツール",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="サブコマンド")
+    subparsers.required = True
+
+    # --- setup ---
+    subparsers.add_parser(
+        "setup",
+        help="Neo4j グラフスキーマ（インデックス・制約）を初期化する",
+        description="Neo4j グラフスキーマ（インデックス・制約）を初期化します。初回のみ実行してください。",
+    )
+
+    # --- ingest ---
+    p_ingest = subparsers.add_parser(
+        "ingest",
+        help="Javaソース・DDL・ドキュメントをグラフに取り込む",
+        description="Javaプロジェクトのソースコード・DDL・ドキュメントをNeo4jグラフに取り込みます。",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""例:
+  python graphrag.py ingest --java-src ./src/main/java
+  python graphrag.py ingest --java-src ./src/main/java --ddl-dir ./db/ddl
+  python graphrag.py ingest --java-src ./src/main/java --ddl-dir ./db/ddl \\
+      --doc docs/requirements.md --doc docs/design.md --schema MYAPP
+  python graphrag.py ingest --java-src ./src/main/java \\
+      --bytecode ./target/classes --soot-jar ./soot/CallGraphExporter.jar""",
+    )
+    p_ingest.add_argument("--java-src", metavar="DIR",
+        help="Javaソースコードのルートディレクトリ（.javaファイルを再帰的に解析）")
+    p_ingest.add_argument("--ddl-dir", metavar="DIR",
+        help="DDLファイル（.sql）が格納されたディレクトリ")
+    p_ingest.add_argument("--doc", metavar="FILE", action="append", dest="doc_files", default=[],
+        help="取り込む設計書・仕様書ファイル（複数指定可）")
+    p_ingest.add_argument("--doc-type", metavar="TYPE", default="design_doc",
+        choices=["design_doc", "requirements", "wiki", "jira_ticket"],
+        help="ドキュメント種別（デフォルト: design_doc）")
+    p_ingest.add_argument("--schema", metavar="NAME",
+        help="DBスキーマ名（テーブルIDのプレフィックスに使用）")
+    p_ingest.add_argument("--bytecode", metavar="CLASSPATH",
+        help="バイトコード（.class/.jar）のクラスパス（Soot使用時）")
+    p_ingest.add_argument("--soot-jar", metavar="JAR",
+        help="Soot CallGraph ExporterのJARファイルパス（Soot使用時）")
+
+    # --- query ---
+    p_query = subparsers.add_parser(
+        "query",
+        help="自然言語で影響調査クエリを実行する",
+        description="自然言語でナレッジグラフに問い合わせ、影響調査レポートを生成します。",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""例:
+  python graphrag.py query "ユーザー認証に関係するメソッドはどれですか？"
+  python graphrag.py query "注文処理の影響範囲を教えてください" --depth 4 --top-k 15
+  python graphrag.py query "USER_MSTテーブルにアクセスする処理は？" --types Method Column
+  python graphrag.py query "認証処理の呼び出し元は？" --no-llm
+  python graphrag.py query "認証処理の仕様は？" --json""",
+    )
+    p_query.add_argument("question", help="調査したい内容を自然言語で入力してください")
+    p_query.add_argument("--depth", type=int, default=3, metavar="N",
+        help="グラフ探索の深さ（デフォルト: 3）")
+    p_query.add_argument("--top-k", type=int, default=10, metavar="N",
+        help="セマンティック検索のヒット件数（デフォルト: 10）")
+    p_query.add_argument("--types", nargs="+", metavar="TYPE",
+        choices=["Method", "Document", "Column", "Variable", "Class"],
+        help="検索対象のノード種別（指定しない場合は全種別）")
+    p_query.add_argument("--no-llm", action="store_true",
+        help="LLMレポート生成をスキップし、グラフ検索結果のみ表示する")
+    p_query.add_argument("--json", action="store_true", dest="output_json",
+        help="結果をJSON形式で出力する")
+
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
+    args = parser.parse_args()
+
+    dispatch = {"setup": cmd_setup, "ingest": cmd_ingest, "query": cmd_query}
+    dispatch[args.command](args)
+
+
+if __name__ == "__main__":
+    main()

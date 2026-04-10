@@ -111,7 +111,7 @@ docker compose up -d
 docker compose ps
 
 # グラフスキーマ（インデックス・制約）を初期化（初回のみ）
-python setup_schema.py
+python graphrag.py setup
 ```
 
 ```
@@ -125,17 +125,17 @@ Neo4j に接続中: bolt://localhost:7687
 
 ### 8.4 データの取り込み
 
-`ingest.py` でJavaソースコード・DDL・ドキュメントを解析してグラフに取り込みます。
+`graphrag.py ingest` でJavaソースコード・DDL・ドキュメントを解析してグラフに取り込みます。
 
 ```bash
 # Javaソースのみ
-python ingest.py --java-src ./src/main/java
+python graphrag.py ingest --java-src ./src/main/java
 
 # DDLも一緒に取り込む
-python ingest.py --java-src ./src/main/java --ddl-dir ./db/ddl
+python graphrag.py ingest --java-src ./src/main/java --ddl-dir ./db/ddl
 
 # ドキュメントも含めて全量取り込み
-python ingest.py \
+python graphrag.py ingest \
     --java-src ./src/main/java \
     --ddl-dir ./db/ddl \
     --doc docs/requirements.md \
@@ -143,7 +143,7 @@ python ingest.py \
     --schema MYAPP
 
 # Soot（バイトコード解析）も使用する場合
-python ingest.py \
+python graphrag.py ingest \
     --java-src ./src/main/java \
     --bytecode ./target/classes \
     --soot-jar ./soot/CallGraphExporter.jar
@@ -163,7 +163,7 @@ python ingest.py \
   エッジ     :   4210
 ```
 
-オプション一覧は `python ingest.py --help` で確認できます。
+オプション一覧は `python graphrag.py ingest --help` で確認できます。
 
 **取り込まれるデータ:**
 
@@ -178,23 +178,23 @@ python ingest.py \
 
 ### 8.5 調査・クエリの実行
 
-`query.py` で自然言語による影響調査ができます。セマンティック検索・グラフ探索・LLMレポートを一括実行します。
+`graphrag.py query` で自然言語による影響調査ができます。セマンティック検索・グラフ探索・LLMレポートを一括実行します。
 
 ```bash
 # 基本的な影響調査
-python query.py "ユーザー認証に関係するメソッドはどれですか？"
+python graphrag.py query "ユーザー認証に関係するメソッドはどれですか？"
 
 # 探索深度・ヒット件数を指定
-python query.py "注文処理の影響範囲を教えてください" --depth 4 --top-k 15
+python graphrag.py query "注文処理の影響範囲を教えてください" --depth 4 --top-k 15
 
 # 検索対象ノード種別を絞り込む
-python query.py "USER_MSTテーブルにアクセスする処理は？" --types Method Column
+python graphrag.py query "USER_MSTテーブルにアクセスする処理は？" --types Method Column
 
 # LLMレポートをスキップしてグラフ検索結果のみ表示
-python query.py "認証処理の呼び出し元は？" --no-llm
+python graphrag.py query "認証処理の呼び出し元は？" --no-llm
 
 # JSON形式で出力（他ツールへのパイプ用）
-python query.py "認証処理の仕様は？" --json | jq .report
+python graphrag.py query "認証処理の仕様は？" --json | jq .report
 ```
 
 **出力例:**
@@ -217,7 +217,7 @@ python query.py "認証処理の仕様は？" --json | jq .report
 関連ドキュメント: 3 件
 ```
 
-オプション一覧は `python query.py --help` で確認できます。
+オプション一覧は `python graphrag.py query --help` で確認できます。
 
 ---
 
