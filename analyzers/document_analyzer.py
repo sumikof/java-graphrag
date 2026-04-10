@@ -3,7 +3,6 @@
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Optional
 
 from graph.models import DocumentNode
 
@@ -121,7 +120,7 @@ class DocumentAnalyzer:
         chunks: list[str] = []
         current = ""
         for unit in units:
-            separator = "\n\n" if current else ""
+            separator = " " if current else ""
             candidate = current + separator + unit
             if len(candidate) <= self._chunk_size:
                 current = candidate
@@ -141,5 +140,6 @@ class DocumentAnalyzer:
         result: list[str] = [raw_chunks[0]]
         for i in range(1, len(raw_chunks)):
             overlap_text = raw_chunks[i - 1][-self._chunk_overlap :]
-            result.append(overlap_text + raw_chunks[i])
+            sep = "" if overlap_text.endswith((" ", "\n")) else " "
+            result.append(overlap_text + sep + raw_chunks[i])
         return result

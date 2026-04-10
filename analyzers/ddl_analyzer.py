@@ -2,7 +2,6 @@
 
 import logging
 from dataclasses import dataclass, field
-from typing import Optional
 
 import sqlglot
 import sqlglot.expressions as exp
@@ -44,11 +43,11 @@ class DDLAnalyzer:
 
         return result
 
-    def analyze_file(self, file_path: str) -> DDLAnalysisResult:
+    def analyze_file(self, file_path: str, schema_name: str | None = None) -> DDLAnalysisResult:
         """Read a DDL file and analyze it."""
         with open(file_path, "r", encoding="utf-8") as fh:
             ddl_text = fh.read()
-        return self.analyze(ddl_text)
+        return self.analyze(ddl_text, schema_name=schema_name)
 
     # ------------------------------------------------------------------
     # Internals
@@ -61,12 +60,13 @@ class DDLAnalyzer:
         result: DDLAnalysisResult,
     ) -> None:
         # --- Table name ---
-        table_expr = stmt.find(exp.Table)
-        if table_expr is None:
+        schema_node = stmt.this  # exp.Schema or exp.Table
+        table_node = schema_node.this if isinstance(schema_node, exp.Schema) else schema_node
+        table_name = table_node.name.upper() if table_node else None
+        if not table_name:
             return
 
-        raw_name = table_expr.name or ""
-        physical_name = raw_name.upper()
+        physical_name = table_name
         table_id = f"{schema_name}.{physical_name}" if schema_name else physical_name
 
         # --- Table comment (SchemaCommentProperty) ---
