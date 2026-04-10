@@ -49,7 +49,7 @@ def test_search_uses_correct_index_for_method(searcher, mock_client, mock_embedd
     call_args = mock_client.run_query.call_args
     # The query should reference the method index
     cypher = call_args[0][0]
-    assert "method_embedding_idx" in cypher
+    assert "vector_method_embedding" in cypher
 
 
 def test_search_uses_correct_index_for_document(searcher, mock_client, mock_embedder):
@@ -57,7 +57,7 @@ def test_search_uses_correct_index_for_document(searcher, mock_client, mock_embe
     searcher.search("test", node_types=["Document"])
     call_args = mock_client.run_query.call_args
     cypher = call_args[0][0]
-    assert "document_embedding_idx" in cypher
+    assert "vector_document_embedding" in cypher
 
 
 def test_search_passes_top_k_and_embedding(searcher, mock_client, mock_embedder):
@@ -84,11 +84,11 @@ def test_search_returns_search_result_list(searcher, mock_client, mock_embedder)
 
 def test_search_results_sorted_by_score_descending(searcher, mock_client, mock_embedder):
     def side_effect(query, params):
-        if "method_embedding_idx" in query:
+        if "vector_method_embedding" in query:
             return [
                 {"node_id": "m1", "score": 0.5, "node_type": "Method", "props": {}},
             ]
-        elif "document_embedding_idx" in query:
+        elif "vector_document_embedding" in query:
             return [
                 {"node_id": "d1", "score": 0.9, "node_type": "Document", "props": {}},
             ]

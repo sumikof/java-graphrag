@@ -19,11 +19,11 @@ class SearchResult:
 
 class SemanticSearch:
     INDEX_MAP = {
-        "Method": "method_embedding_idx",
-        "Document": "document_embedding_idx",
-        "Column": "column_embedding_idx",
-        "Variable": "variable_embedding_idx",
-        "Class": "class_embedding_idx",
+        "Method": "vector_method_embedding",
+        "Document": "vector_document_embedding",
+        "Column": "vector_column_embedding",
+        "Variable": "vector_variable_embedding",
+        "Class": "vector_class_embedding",
     }
 
     def __init__(self, client: Neo4jClient, embedding_service: EmbeddingService):
