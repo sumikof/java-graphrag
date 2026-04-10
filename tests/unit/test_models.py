@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 
 import pytest
+from pydantic import ValidationError
 
 from graph.models import (
     ClassNode,
@@ -273,3 +274,27 @@ def test_graph_edge_with_properties():
         properties={"weight": 1.0, "since": "2024"},
     )
     assert edge.properties["weight"] == 1.0
+
+
+def test_graph_edge_invalid_type_lowercase():
+    """GraphEdge raises ValidationError for lowercase edge types."""
+    with pytest.raises(ValidationError):
+        GraphEdge(source_id="a", target_id="b", type="calls")
+
+
+def test_graph_edge_invalid_type_special_chars():
+    """GraphEdge raises ValidationError for edge types with special characters."""
+    with pytest.raises(ValidationError):
+        GraphEdge(source_id="a", target_id="b", type="CALLS-INVALID")
+
+
+def test_graph_edge_invalid_type_starts_with_digit():
+    """GraphEdge raises ValidationError for edge types starting with a digit."""
+    with pytest.raises(ValidationError):
+        GraphEdge(source_id="a", target_id="b", type="1CALLS")
+
+
+def test_graph_edge_valid_type_with_underscore():
+    """GraphEdge accepts uppercase edge types with underscores."""
+    edge = GraphEdge(source_id="a", target_id="b", type="HAS_FIELD")
+    assert edge.type == "HAS_FIELD"

@@ -35,13 +35,15 @@ class Neo4jClient:
     # Query helpers
     # ------------------------------------------------------------------
 
-    def run_query(self, query: str, parameters: dict = {}) -> list[dict]:
+    def run_query(self, query: str, parameters: dict | None = None) -> list[dict]:
         """Execute a Cypher read query and return results as a list of dicts."""
+        parameters = parameters or {}
         with self._driver.session() as session:
             result = session.run(query, parameters)
             return [record.data() for record in result]
 
-    def run_write(self, query: str, parameters: dict = {}) -> None:
+    def run_write(self, query: str, parameters: dict | None = None) -> None:
         """Execute a Cypher write query inside an explicit write transaction."""
+        parameters = parameters or {}
         with self._driver.session() as session:
             session.execute_write(lambda tx: tx.run(query, parameters))

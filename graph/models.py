@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 def _now_utc() -> datetime:
@@ -94,4 +95,11 @@ class GraphEdge(BaseModel):
     source_id: str
     target_id: str
     type: str  # e.g. "CALLS", "DECLARES", etc.
-    properties: dict = {}
+    properties: dict = Field(default_factory=dict)
+
+    @field_validator("type")
+    @classmethod
+    def validate_rel_type(cls, v: str) -> str:
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", v):
+            raise ValueError(f"Edge type must be an uppercase Cypher identifier, got: {v!r}")
+        return v
