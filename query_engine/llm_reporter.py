@@ -63,7 +63,8 @@ class LLMReporter:
                 {"role": "user", "content": prompt},
             ],
         )
-        return response.choices[0].message.content
+        content = response.choices[0].message.content
+        return content or ""
 
     def _format_nodes(self, nodes: list[dict]) -> str:
         if not nodes:

@@ -117,3 +117,9 @@ def test_search_empty_results(searcher, mock_client, mock_embedder):
     mock_client.run_query.return_value = []
     results = searcher.search("nothing matches", node_types=["Variable"])
     assert results == []
+
+
+def test_search_raises_on_unknown_node_type(mock_client, mock_embedder):
+    search = SemanticSearch(mock_client, mock_embedder)
+    with pytest.raises(ValueError, match="Unknown node_type"):
+        search.search("query", node_types=["UnknownType"])

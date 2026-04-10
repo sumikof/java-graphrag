@@ -50,6 +50,8 @@ class SemanticSearch:
 
         results: list[SearchResult] = []
         for node_type in types_to_search:
+            if node_type not in self.INDEX_MAP:
+                raise ValueError(f"Unknown node_type '{node_type}'. Valid types: {list(self.INDEX_MAP)}")
             index_name = self.INDEX_MAP[node_type]
             cypher = (
                 f"CALL db.index.vector.queryNodes('{index_name}', $top_k, $embedding) "
