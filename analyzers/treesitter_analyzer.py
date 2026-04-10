@@ -48,8 +48,8 @@ class TreeSitterAnalyzer:
         file_path_str = str(file_path)
 
         classes = self._extract_classes(tree, source, file_path_str, source_hash)
-        methods = self._extract_methods(tree, source, file_path_str, classes)
-        variables = self._extract_variables(tree, source, file_path_str, classes)
+        methods = self._extract_methods(tree, source, classes)
+        variables = self._extract_variables(tree, source, classes)
 
         return AnalysisResult(
             classes=classes,
@@ -124,7 +124,6 @@ class TreeSitterAnalyzer:
         self,
         tree,
         source: bytes,
-        file_path: str,
         classes: list[ClassNode],
     ) -> list[MethodNode]:
         """Extract method declarations from AST."""
@@ -146,7 +145,12 @@ class TreeSitterAnalyzer:
 
             # Parameters
             params = self._extract_parameters(node, source)
-            param_types = [p.split()[0] for p in params if p.split()]
+
+            def _param_type(param_str: str) -> str:
+                parts = param_str.rsplit(" ", 1)
+                return parts[0] if len(parts) > 1 else param_str
+
+            param_types = [_param_type(p) for p in params if p.strip()]
 
             # Owning class
             class_node = self._find_enclosing_class(node, class_body_map)
@@ -183,7 +187,6 @@ class TreeSitterAnalyzer:
         self,
         tree,
         source: bytes,
-        file_path: str,
         classes: list[ClassNode],
     ) -> list[VariableNode]:
         """Extract field declarations and local variables from AST."""
@@ -258,11 +261,18 @@ class TreeSitterAnalyzer:
 
     def _extract_javadoc(self, node, source: bytes) -> Optional[str]:
         """Extract JavaDoc comment immediately preceding a method/class node."""
-        sib = node.prev_named_sibling
-        if sib is not None and sib.type == "block_comment":
-            text = self._get_text(sib, source)
-            if text.startswith("/**"):
-                return text
+        sib = node.prev_sibling  # use prev_sibling, not prev_named_sibling
+        while sib is not None:
+            if sib.type in ("block_comment",):
+                text = self._get_text(sib, source)
+                if text.startswith("/**"):
+                    return text
+                break  # found a non-javadoc block comment, stop
+            elif sib.type in ("line_comment",):
+                sib = sib.prev_sibling
+                continue
+            else:
+                break  # found a non-comment node, stop
         return None
 
     def _extract_package(self, tree, source: bytes) -> str:
