@@ -76,224 +76,203 @@
 
 ### 8.2 インストール
 
-**1. リポジトリをクローン**
-
 ```bash
+# 1. リポジトリをクローン
 git clone https://github.com/sumikof/java-graphrag.git
 cd java-graphrag
-```
 
-**2. Python 仮想環境を作成して依存パッケージをインストール**
-
-```bash
+# 2. Python 仮想環境を作成して依存パッケージをインストール
 python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e .
-```
 
-> `pyproject.toml` に全依存関係が定義されています。
-
-**3. 環境変数ファイルを作成**
-
-```bash
+# 3. 環境変数ファイルを作成
 cp .env.example .env
 ```
 
-`.env` を開き、以下の値を設定します。
+`.env` を開き、最低限以下の2項目を設定します。
 
 ```dotenv
-NEO4J_URI=bolt://localhost:7687
-NEO4J_USERNAME=neo4j
 NEO4J_PASSWORD=your-neo4j-password   # 任意のパスワードに変更
-
-LLM_API_KEY=sk-...                   # OpenAI API キー（またはプライベートLLMのキー）
-LLM_BASE_URL=https://api.openai.com/v1
-EMBEDDING_MODEL=text-embedding-3-small
-EMBEDDING_DIMENSIONS=1536
-EMBEDDING_BATCH_SIZE=100
+LLM_API_KEY=sk-...                   # OpenAI API キー
 ```
 
-> セキュリティ要件に応じて `LLM_BASE_URL` を Azure OpenAI やプライベートクラウドのエンドポイントに変更してください。
+> セキュリティ要件に応じて `LLM_BASE_URL` を Azure OpenAI やプライベートクラウドのエンドポイントに変更できます。
 
 ---
 
 ### 8.3 Neo4j の起動とスキーマ初期化
 
-**1. Neo4j を Docker で起動**
-
 ```bash
-NEO4J_PASSWORD=your-neo4j-password docker compose up -d
-```
+# Neo4j を Docker で起動
+docker compose up -d
 
-起動確認（ヘルスチェックが `healthy` になるまで待機）：
-
-```bash
+# 起動確認（STATUS が healthy になるまで待機）
 docker compose ps
+
+# グラフスキーマ（インデックス・制約）を初期化（初回のみ）
+python setup_schema.py
 ```
 
-ブラウザで `http://localhost:7474` を開き、ユーザー `neo4j` / 設定したパスワードでログインできることを確認します。
-
-**2. グラフスキーマ（インデックス・制約）を初期化**
-
-```bash
-python - <<'EOF'
-from config.settings import get_settings
-from graph.neo4j_client import Neo4jClient
-from graph.schema_setup import setup_schema
-
-s = get_settings()
-with Neo4jClient(s.neo4j_uri, s.neo4j_username, s.neo4j_password) as client:
-    setup_schema(client._driver, embedding_dimensions=s.embedding_dimensions)
-print("スキーマ初期化完了")
-EOF
+```
+Neo4j に接続中: bolt://localhost:7687
+スキーマ初期化完了
 ```
 
-> 初回のみ実行が必要です。`IF NOT EXISTS` を使用しているため、再実行しても安全です。
+> Neo4j ブラウザ: `http://localhost:7474`（ユーザー: `neo4j` / 設定したパスワード）
 
 ---
 
-### 8.4 データの取り込み（IngestionPipeline）
+### 8.4 データの取り込み
 
-解析対象のデータを Neo4j ナレッジグラフに取り込みます。
-
-```python
-# ingest.py（プロジェクトルートに作成）
-from config.settings import get_settings
-from embedder.embedding_service import EmbeddingService
-from graph.neo4j_client import Neo4jClient
-from graph.graph_builder import GraphBuilder
-from pipeline.ingestion_pipeline import IngestionPipeline, IngestionConfig
-
-s = get_settings()
-
-config = IngestionConfig(
-    java_source_dir="path/to/your/java/src",   # Java ソースのルートディレクトリ
-    ddl_dir="path/to/your/ddl",                # DDL（.sql）ファイルのディレクトリ
-    document_paths=[                            # 設計書・仕様書（テキスト形式）
-        "docs/requirements.md",
-        "docs/design.md",
-    ],
-    # bytecode_classpath="path/to/target",      # Soot を使う場合
-    # soot_jar_path="soot/CallGraphExporter.jar",
-    schema_name="MYAPP",                        # DB スキーマ名（省略可）
-    doc_type="design_doc",
-)
-
-embedding_service = EmbeddingService(
-    api_key=s.llm_api_key,
-    base_url=s.llm_base_url,
-    model=s.embedding_model,
-    dimensions=s.embedding_dimensions,
-    batch_size=s.embedding_batch_size,
-)
-
-with Neo4jClient(s.neo4j_uri, s.neo4j_username, s.neo4j_password) as client:
-    builder = GraphBuilder(client)
-    pipeline = IngestionPipeline(builder, embedding_service, config)
-    summary = pipeline.run()
-
-print("取り込み完了:", summary)
-# 例: {'classes': 312, 'methods': 1840, 'tables': 45, 'columns': 380, 'documents': 92, 'edges': 4210}
-```
-
-実行：
+`ingest.py` でJavaソースコード・DDL・ドキュメントを解析してグラフに取り込みます。
 
 ```bash
-python ingest.py
+# Javaソースのみ
+python ingest.py --java-src ./src/main/java
+
+# DDLも一緒に取り込む
+python ingest.py --java-src ./src/main/java --ddl-dir ./db/ddl
+
+# ドキュメントも含めて全量取り込み
+python ingest.py \
+    --java-src ./src/main/java \
+    --ddl-dir ./db/ddl \
+    --doc docs/requirements.md \
+    --doc docs/design.md \
+    --schema MYAPP
+
+# Soot（バイトコード解析）も使用する場合
+python ingest.py \
+    --java-src ./src/main/java \
+    --bytecode ./target/classes \
+    --soot-jar ./soot/CallGraphExporter.jar
 ```
+
+```
+取り込みパイプラインを開始します...
+  Javaソース: ./src/main/java
+  DDLディレクトリ: ./db/ddl
+
+取り込み完了:
+  クラス     :    312
+  メソッド   :   1840
+  テーブル   :     45
+  カラム     :    380
+  ドキュメント:     92
+  エッジ     :   4210
+```
+
+オプション一覧は `python ingest.py --help` で確認できます。
 
 **取り込まれるデータ:**
 
-| データ種別 | 解析エンジン | グラフノード |
+| オプション | 解析エンジン | グラフノード |
 |---|---|---|
-| Java ソースコード | Tree-sitter | Class / Method / Variable |
-| DDL（CREATE TABLE） | sqlglot | Table / Column |
-| 設計書・仕様書 | テキストチャンク化 | Document |
-| バイトコード（.class/.jar） | Soot（任意） | CALLS エッジ |
+| `--java-src` | Tree-sitter | Class / Method / Variable |
+| `--ddl-dir` | sqlglot | Table / Column |
+| `--doc` | テキストチャンク化 | Document |
+| `--bytecode` + `--soot-jar` | Soot（任意） | CALLS エッジ |
 
 ---
 
-### 8.5 API サーバの起動
+### 8.5 調査・クエリの実行
+
+`query.py` で自然言語による影響調査ができます。セマンティック検索・グラフ探索・LLMレポートを一括実行します。
+
+```bash
+# 基本的な影響調査
+python query.py "ユーザー認証に関係するメソッドはどれですか？"
+
+# 探索深度・ヒット件数を指定
+python query.py "注文処理の影響範囲を教えてください" --depth 4 --top-k 15
+
+# 検索対象ノード種別を絞り込む
+python query.py "USER_MSTテーブルにアクセスする処理は？" --types Method Column
+
+# LLMレポートをスキップしてグラフ検索結果のみ表示
+python query.py "認証処理の呼び出し元は？" --no-llm
+
+# JSON形式で出力（他ツールへのパイプ用）
+python query.py "認証処理の仕様は？" --json | jq .report
+```
+
+**出力例:**
+
+```
+ユーザー認証に関係する主なメソッドは以下の通りです...
+
+【影響範囲】
+優先度高:
+- com.example.api.LoginController#login() — 外部からの認証エントリーポイント
+- com.example.filter.AuthFilter#doFilter() — 全リクエストに影響
+...
+
+────────────────────────────────────────────────────────────
+セマンティック検索ヒット: 8 件
+  [Method] com.example.auth.AuthService#authenticate(String,String)  (score: 0.9241)
+  [Method] com.example.auth.TokenValidator#validate(String)          (score: 0.8876)
+  ...
+影響ノード: 12 件
+関連ドキュメント: 3 件
+```
+
+オプション一覧は `python query.py --help` で確認できます。
+
+---
+
+### 8.6 API サーバの起動
+
+REST API 経由でクエリする場合は FastAPI サーバを起動します。
 
 ```bash
 uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-起動確認：
-
 ```bash
+# ヘルスチェック
 curl http://localhost:8000/api/v1/health
 # {"status":"ok"}
-```
 
-Swagger UI でエンドポイント一覧を確認できます：  
-`http://localhost:8000/docs`
-
----
-
-### 8.6 調査・クエリの実行
-
-#### 自然言語による影響調査
-
-`POST /api/v1/query` に質問を送ると、セマンティック検索＋グラフ探索＋LLMレポートの結果が返ります。
-
-```bash
+# 自然言語クエリ
 curl -s -X POST http://localhost:8000/api/v1/query \
   -H "Content-Type: application/json" \
-  -d '{
-    "question": "ユーザー認証に関係するメソッドと、それを呼び出している上位の処理は何ですか？",
-    "options": {
-      "traversal_depth": 3,
-      "top_k": 10
-    }
-  }' | jq .
-```
+  -d '{"question": "ユーザー認証の影響範囲は？"}' | jq .
 
-**レスポンス例:**
-
-```json
-{
-  "report": "ユーザー認証に関係する主なメソッドは以下の通りです...\n\n【影響範囲】\n- com.example.api.LoginController#login()\n- com.example.filter.AuthFilter#doFilter()\n...",
-  "seed_nodes": [
-    {"node_id": "com.example.auth.AuthService#authenticate(String,String)", "node_type": "Method", "score": 0.92}
-  ],
-  "impacted_nodes": [...],
-  "related_documents": [...]
-}
-```
-
-#### メソッドの影響範囲を取得
-
-```bash
+# メソッドの影響範囲
 curl "http://localhost:8000/api/v1/graph/method/com.example.auth.AuthService%23authenticate(String,String)/impact?depth=3"
 ```
 
-#### Neo4j ブラウザで直接グラフを確認
+Swagger UI: `http://localhost:8000/docs`
+
+---
+
+### 8.7 Neo4j ブラウザで直接グラフを確認
 
 `http://localhost:7474` にアクセスし、以下の Cypher クエリを実行するとグラフを視覚的に確認できます。
 
 ```cypher
--- 特定クラスとその呼び出し関係を表示
+// 特定クラスとその呼び出し関係を表示
 MATCH (c:Class {name: "UserService"})-[:DECLARES]->(m:Method)
 OPTIONAL MATCH (m)-[:CALLS]->(callee:Method)
 RETURN c, m, callee LIMIT 50
 ```
 
 ```cypher
--- テーブルにアクセスするメソッドを検索
+// テーブルにアクセスするメソッドを検索
 MATCH (m:Method)-[:READS|WRITES]->(t:Table {physical_name: "USER_MST"})
 RETURN m, t
 ```
 
 ```cypher
--- ドキュメントと実装の紐付けを確認
+// ドキュメントと実装の紐付けを確認
 MATCH (d:Document)-[:IMPLEMENTS|DESCRIBES]->(node)
 RETURN d.title, labels(node), node.id LIMIT 20
 ```
 
 ---
 
-### 8.7 テストの実行
+### 8.8 テストの実行
 
 ```bash
 pytest tests/unit/ -v
