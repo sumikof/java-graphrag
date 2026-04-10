@@ -174,6 +174,39 @@ python graphrag.py ingest \
 | `--doc` | テキストチャンク化 | Document |
 | `--bytecode` + `--soot-jar` | Soot（任意） | CALLS エッジ |
 
+#### 大規模リポジトリ・複数エントリーポイントがある場合
+
+**`--java-src`（ソース解析）はエントリーポイント不要です。**  
+Tree-sitter は `--java-src` 配下の `.java` を再帰的に全スキャンするため、バッチ・API・共通ライブラリを区別せずすべてのクラス・メソッドをグラフに取り込みます。新たにファイルを配置する必要はなく、既存のリポジトリディレクトリをそのまま指定してください。
+
+```
+src/main/java/
+├── batch/
+│   ├── BatchAMain.java   ┐
+│   ├── BatchBMain.java   ├─ すべて解析対象（エントリーポイントの指定不要）
+│   └── common/           │
+│       └── BaseProcessor.java
+├── api/
+│   └── LoginController.java
+└── service/
+    └── UserService.java
+```
+
+**`--bytecode`（呼び出しグラフ）は全バイトコードをまとめて渡すと完全なグラフになります。**  
+Soot はバイトコードから呼び出し関係を解析するため、複数バッチや複数モジュールがある場合はすべてのバイトコードを同時に渡してください。バッチAとバッチBで共有される `UserService` への呼び出し経路が一度の取り込みで両方分析できます。
+
+```bash
+# 単一ディレクトリにビルド済みの場合
+python graphrag.py ingest --java-src ./src/main/java \
+    --bytecode ./target/classes \
+    --soot-jar ./soot/CallGraphExporter.jar
+
+# バッチごとに独立したJARがある場合（: 区切りで複数指定）
+python graphrag.py ingest --java-src ./src/main/java \
+    --bytecode "./target/batch-a.jar:./target/batch-b.jar:./target/common.jar" \
+    --soot-jar ./soot/CallGraphExporter.jar
+```
+
 ---
 
 ### 8.5 調査・クエリの実行
