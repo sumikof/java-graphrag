@@ -80,6 +80,7 @@ def test_embed_text_calls_create_with_correct_params():
         client.embeddings.create.assert_called_once_with(
             input=["test input"],
             model="my-model",
+            dimensions=8,
         )
 
 
@@ -97,6 +98,7 @@ def test_embed_text_wraps_single_text_in_list():
 
         args, kwargs = client.embeddings.create.call_args
         assert kwargs["input"] == ["single text"]
+        assert kwargs["dimensions"] == 2
 
 
 # ---------------------------------------------------------------------------
@@ -151,7 +153,7 @@ def test_embed_batch_respects_batch_size_call_count():
 
     call_count = 0
 
-    def fake_create(input, model):
+    def fake_create(input, model, dimensions=None):
         nonlocal call_count
         call_count += 1
         data = [_make_embedding_item(j, [float(j)] * 4) for j in range(len(input))]
@@ -180,7 +182,7 @@ def test_embed_batch_correct_batches_sent():
 
     batches_sent = []
 
-    def fake_create(input, model):
+    def fake_create(input, model, dimensions=None):
         batches_sent.append(list(input))
         data = [_make_embedding_item(j, [0.0]) for j in range(len(input))]
         resp = MagicMock()
@@ -211,7 +213,7 @@ def test_embed_batch_preserves_order_within_batch():
     with patch("embedder.embedding_service.OpenAI") as mock_openai:
         client = MagicMock()
 
-        def fake_create(input, model):
+        def fake_create(input, model, dimensions=None):
             # Return items in reverse order
             data = [
                 _make_embedding_item(2, [3.0]),
@@ -239,7 +241,7 @@ def test_embed_batch_multi_batch_total_count():
     n = 10
     texts = [f"t{i}" for i in range(n)]
 
-    def fake_create(input, model):
+    def fake_create(input, model, dimensions=None):
         data = [_make_embedding_item(j, [float(j)]) for j in range(len(input))]
         resp = MagicMock()
         resp.data = data

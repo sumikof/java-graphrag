@@ -26,6 +26,7 @@ class EmbeddingService:
         response = self._client.embeddings.create(
             input=[text],
             model=self._model,
+            dimensions=self._dimensions,
         )
         return response.data[0].embedding
 
@@ -39,6 +40,7 @@ class EmbeddingService:
             response = self._client.embeddings.create(
                 input=batch,
                 model=self._model,
+                dimensions=self._dimensions,
             )
             # API returns results sorted by index, preserve order
             sorted_data = sorted(response.data, key=lambda x: x.index)
