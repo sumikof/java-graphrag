@@ -1,0 +1,19 @@
+Metadata-Version: 2.4
+Name: java-graphrag
+Version: 0.1.0
+Summary: Knowledge Graph (GraphRAG) builder and query engine for large-scale Java projects
+Requires-Python: >=3.11
+Requires-Dist: neo4j>=5.0
+Requires-Dist: pydantic>=2.0
+Requires-Dist: pydantic-settings>=2.0
+Requires-Dist: openai>=1.0
+Requires-Dist: langchain>=0.2
+Requires-Dist: tree-sitter>=0.21
+Requires-Dist: tree-sitter-java
+Requires-Dist: sqlglot>=20.0
+Requires-Dist: fastapi>=0.110
+Requires-Dist: uvicorn>=0.28
+Requires-Dist: httpx>=0.27
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0; extra == "dev"
+Requires-Dist: pytest-asyncio>=0.23; extra == "dev"

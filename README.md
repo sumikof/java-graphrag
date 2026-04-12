@@ -84,6 +84,7 @@ cd java-graphrag
 # 2. Python 仮想環境を作成して依存パッケージをインストール
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install --upgrade pip setuptools wheel
 pip install -e .
 
 # 3. 環境変数ファイルを作成
@@ -308,8 +309,7 @@ RETURN d.title, labels(node), node.id LIMIT 20
 ### 8.8 テストの実行
 
 ```bash
-pytest tests/unit/ -v
+pytest tests/ -v
 ```
 
 235 件のユニットテストが通過することを確認してください。
-

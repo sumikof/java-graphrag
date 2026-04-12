@@ -1,6 +1,6 @@
 [build-system]
 requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.backends.legacy:build"
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "java-graphrag"
@@ -26,6 +26,10 @@ dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
 ]
+
+[tool.setuptools.packages.find]
+include = ["api*", "graph*", "config*", "pipeline*", "embedder*", "analyzers*", "query_engine*"]
+exclude = ["tests*", "docs*", "skills*", "projects*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
