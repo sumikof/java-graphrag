@@ -304,7 +304,9 @@ class TestSootAnalysis:
             MockSoot.return_value.analyze.return_value = soot_result
             summary = pipeline.run()
 
-        MockSoot.return_value.analyze.assert_called_once_with("/some/classes")
+        MockSoot.return_value.analyze.assert_called_once_with(
+            "/some/classes", entrypoints=[], cg_algorithm="cha"
+        )
         assert summary["edges"] == 1
 
     def test_run_skips_soot_when_classpath_missing(self):
@@ -527,3 +529,99 @@ class TestTextFunctions:
         text = self.pipeline._document_text(node)
         assert "Doc 0" in text
         assert "Content of document 0" in text
+
+
+# ---------------------------------------------------------------------------
+# Entrypoints and cg_algorithm propagation (NEW)
+# ---------------------------------------------------------------------------
+
+class TestEntrypointsPropagation:
+    def test_warning_when_bytecode_without_entrypoints(self, caplog):
+        """--bytecode 指定・エントリーポイント未指定で warning が出る"""
+        import logging
+        config = IngestionConfig(
+            bytecode_classpath="/fake/classes",
+            soot_jar_path="/fake/soot.jar",
+            entrypoints=[],
+        )
+        builder = MagicMock()
+        embedder = MagicMock()
+        pipeline = IngestionPipeline(builder, embedder, config)
+
+        with caplog.at_level(logging.WARNING, logger="pipeline.ingestion_pipeline"):
+            with patch("pipeline.ingestion_pipeline.SootAnalyzer") as mock_soot:
+                mock_soot.return_value.analyze.return_value = MagicMock(
+                    error=None, edges=[]
+                )
+                pipeline.run()
+
+        assert any(
+            "エントリーポイントが未指定" in rec.message
+            for rec in caplog.records
+        )
+
+    def test_no_warning_when_entrypoints_provided(self, caplog):
+        import logging
+        config = IngestionConfig(
+            bytecode_classpath="/fake/classes",
+            soot_jar_path="/fake/soot.jar",
+            entrypoints=["com.example.A"],
+        )
+        builder = MagicMock()
+        embedder = MagicMock()
+        pipeline = IngestionPipeline(builder, embedder, config)
+
+        with caplog.at_level(logging.WARNING, logger="pipeline.ingestion_pipeline"):
+            with patch("pipeline.ingestion_pipeline.SootAnalyzer") as mock_soot:
+                mock_soot.return_value.analyze.return_value = MagicMock(
+                    error=None, edges=[]
+                )
+                pipeline.run()
+
+        assert not any(
+            "エントリーポイントが未指定" in rec.message
+            for rec in caplog.records
+        )
+
+    def test_entrypoints_forwarded_to_soot_analyzer(self):
+        config = IngestionConfig(
+            bytecode_classpath="/fake/cp",
+            soot_jar_path="/fake/soot.jar",
+            entrypoints=["com.example.A", "com.example.B"],
+            cg_algorithm="spark",
+        )
+        builder = MagicMock()
+        embedder = MagicMock()
+        pipeline = IngestionPipeline(builder, embedder, config)
+
+        with patch("pipeline.ingestion_pipeline.SootAnalyzer") as mock_soot:
+            mock_soot.return_value.analyze.return_value = MagicMock(
+                error=None, edges=[]
+            )
+            pipeline.run()
+
+        mock_soot.return_value.analyze.assert_called_once_with(
+            "/fake/cp",
+            entrypoints=["com.example.A", "com.example.B"],
+            cg_algorithm="spark",
+        )
+
+    def test_no_warning_when_bytecode_not_provided(self, caplog):
+        """--bytecode 未指定なら warning は出ない (Soot 解析自体がスキップ)"""
+        import logging
+        config = IngestionConfig(
+            java_source_dir=None,
+            bytecode_classpath=None,
+            entrypoints=[],
+        )
+        builder = MagicMock()
+        embedder = MagicMock()
+        pipeline = IngestionPipeline(builder, embedder, config)
+
+        with caplog.at_level(logging.WARNING, logger="pipeline.ingestion_pipeline"):
+            pipeline.run()
+
+        assert not any(
+            "エントリーポイントが未指定" in rec.message
+            for rec in caplog.records
+        )
