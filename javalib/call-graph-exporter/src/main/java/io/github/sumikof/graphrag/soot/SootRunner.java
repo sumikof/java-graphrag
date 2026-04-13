@@ -36,12 +36,12 @@ public final class SootRunner {
                 "Unknown algorithm: " + cgAlgorithm);
         }
 
-        Scene.v().loadNecessaryClasses();
-
         List<SootMethod> eps = new EntryPointResolver().resolve(entrypointClasses);
         if (!eps.isEmpty()) {
             Scene.v().setEntryPoints(eps);
         }
+
+        Scene.v().loadNecessaryClasses();
 
         PackManager.v().runPacks();
         CallGraph cg = Scene.v().getCallGraph();
