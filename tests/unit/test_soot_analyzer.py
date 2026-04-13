@@ -248,3 +248,57 @@ class TestAnalyzeSuccess:
             assert len(result.edges) == 1
         finally:
             Path(tmp_path).unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# analyze — entrypoints and cg_algorithm (NEW)
+# ---------------------------------------------------------------------------
+
+class TestAnalyzeEntryPointsAndCgAlgorithm:
+    def test_passes_single_entrypoint_to_command(self, analyzer):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+            analyzer.analyze("/cp", entrypoints=["com.example.A"])
+        cmd = mock_run.call_args[0][0]
+        assert "-entrypoint" in cmd
+        assert cmd[cmd.index("-entrypoint") + 1] == "com.example.A"
+
+    def test_passes_multiple_entrypoints_in_order(self, analyzer):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+            analyzer.analyze(
+                "/cp", entrypoints=["com.A", "com.B", "com.C"],
+            )
+        cmd = mock_run.call_args[0][0]
+        indices = [i for i, v in enumerate(cmd) if v == "-entrypoint"]
+        assert len(indices) == 3
+        assert [cmd[i + 1] for i in indices] == ["com.A", "com.B", "com.C"]
+
+    def test_empty_entrypoints_omits_flag(self, analyzer):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+            analyzer.analyze("/cp", entrypoints=[])
+        cmd = mock_run.call_args[0][0]
+        assert "-entrypoint" not in cmd
+
+    def test_none_entrypoints_omits_flag(self, analyzer):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+            analyzer.analyze("/cp", entrypoints=None)
+        cmd = mock_run.call_args[0][0]
+        assert "-entrypoint" not in cmd
+
+    def test_default_cg_algorithm_is_cha(self, analyzer):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+            analyzer.analyze("/cp")
+        cmd = mock_run.call_args[0][0]
+        assert "-cg-algorithm" in cmd
+        assert cmd[cmd.index("-cg-algorithm") + 1] == "cha"
+
+    def test_cg_algorithm_spark_passed_through(self, analyzer):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+            analyzer.analyze("/cp", cg_algorithm="spark")
+        cmd = mock_run.call_args[0][0]
+        assert cmd[cmd.index("-cg-algorithm") + 1] == "spark"
