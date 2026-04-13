@@ -36,6 +36,9 @@ public final class SootRunner {
                 "Unknown algorithm: " + cgAlgorithm);
         }
 
+        // Resolve entry-point classes BEFORE loadNecessaryClasses(). Once
+        // loadNecessaryClasses() runs, Soot's Scene is fixed and subsequent
+        // loadClassAndSupport() calls inside EntryPointResolver throw.
         List<SootMethod> eps = new EntryPointResolver().resolve(entrypointClasses);
         if (!eps.isEmpty()) {
             Scene.v().setEntryPoints(eps);
