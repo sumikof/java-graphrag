@@ -27,13 +27,23 @@ class SootAnalyzer:
         self._soot_jar = soot_jar_path
         self._java = java_executable
 
-    def analyze(self, classpath: str, output_file: str | None = None) -> SootAnalysisResult:
+    def analyze(
+        self,
+        classpath: str,
+        entrypoints: list[str] | None = None,
+        cg_algorithm: str = "cha",
+        output_file: str | None = None,
+    ) -> SootAnalysisResult:
         """
         Run Soot on the given classpath to generate a call graph.
 
-        The Soot JAR is expected to:
-        - Accept arguments: -classpath <classpath> -output <output_file>
-        - Write a JSON file with structure: [{"caller": "sig1", "callee": "sig2"}, ...]
+        The Soot JAR is expected to accept:
+          -classpath <classpath>
+          -output <output_file>
+          -cg-algorithm {cha|spark}
+          -entrypoint <class> (repeatable)
+
+        Writes a JSON file with structure: [{"caller": "sig1", "callee": "sig2"}, ...]
 
         If output_file is None, uses a temp file.
         Returns SootAnalysisResult with CALLS edges.
@@ -51,7 +61,11 @@ class SootAnalyzer:
                 "-jar", self._soot_jar,
                 "-classpath", classpath,
                 "-output", output_file,
+                "-cg-algorithm", cg_algorithm,
             ]
+            for ep in (entrypoints or []):
+                cmd.extend(["-entrypoint", ep])
+
             logger.debug("Running Soot: %s", " ".join(cmd))
             result = subprocess.run(
                 cmd,

@@ -17,7 +17,9 @@
 
 import argparse
 import json
+import re
 import sys
+from pathlib import Path
 
 
 # ---------------------------------------------------------------------------
@@ -56,6 +58,28 @@ def cmd_ingest(args: argparse.Namespace) -> None:
         print("  --java-src, --ddl-dir, --doc, --bytecode のいずれかを指定してください。")
         sys.exit(1)
 
+    # --entrypoint と --entrypoints-file を和集合化 (順序保持、dedupe)
+    from pipeline.entrypoints_file import load_entrypoints_file
+
+    entrypoints: list[str] = list(args.entrypoints)
+    if args.entrypoints_file:
+        file_entries = load_entrypoints_file(args.entrypoints_file)
+        for cls in file_entries:
+            if not _CLASS_NAME_RE.match(cls):
+                print(
+                    f"エラー: エントリーポイントファイル内の不正なクラス名: {cls!r}",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+        entrypoints.extend(file_entries)
+
+    seen: set[str] = set()
+    dedupe_entrypoints: list[str] = []
+    for cls in entrypoints:
+        if cls not in seen:
+            seen.add(cls)
+            dedupe_entrypoints.append(cls)
+
     s = get_settings()
     config = IngestionConfig(
         java_source_dir=args.java_src,
@@ -65,6 +89,8 @@ def cmd_ingest(args: argparse.Namespace) -> None:
         schema_name=args.schema,
         bytecode_classpath=args.bytecode,
         soot_jar_path=args.soot_jar,
+        entrypoints=dedupe_entrypoints,
+        cg_algorithm=args.cg_algorithm,
     )
 
     print("取り込みパイプラインを開始します...")
@@ -76,6 +102,8 @@ def cmd_ingest(args: argparse.Namespace) -> None:
         print(f"  ドキュメント: {', '.join(args.doc_files)}")
     if args.bytecode:
         print(f"  バイトコード: {args.bytecode}")
+    if dedupe_entrypoints:
+        print(f"  エントリーポイント: {len(dedupe_entrypoints)} 件 ({args.cg_algorithm})")
     print()
 
     embedding_service = EmbeddingService(
@@ -213,6 +241,33 @@ def cmd_query(args: argparse.Namespace) -> None:
 
 
 # ---------------------------------------------------------------------------
+# バリデータ
+# ---------------------------------------------------------------------------
+
+_CLASS_NAME_RE = re.compile(
+    r"^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*$"
+)
+
+
+def _validate_class_name(value: str) -> str:
+    if not _CLASS_NAME_RE.match(value):
+        raise argparse.ArgumentTypeError(
+            f"不正なクラス名形式: {value!r} "
+            f"(完全修飾名を指定してください。例: com.example.Foo)"
+        )
+    return value
+
+
+def _validate_entrypoints_file(value: str) -> str:
+    p = Path(value)
+    if not p.is_file():
+        raise argparse.ArgumentTypeError(
+            f"エントリーポイントファイルが見つかりません: {value}"
+        )
+    return str(p)
+
+
+# ---------------------------------------------------------------------------
 # パーサー定義
 # ---------------------------------------------------------------------------
 
@@ -262,6 +317,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="バイトコード（.class/.jar）のクラスパス（Soot使用時）")
     p_ingest.add_argument("--soot-jar", metavar="JAR",
         help="Soot CallGraph ExporterのJARファイルパス（Soot使用時）")
+    p_ingest.add_argument(
+        "--entrypoint", metavar="CLASS",
+        action="append", dest="entrypoints", default=[],
+        type=_validate_class_name,
+        help="Soot解析のエントリーポイントクラス (完全修飾名、複数指定可)",
+    )
+    p_ingest.add_argument(
+        "--entrypoints-file", metavar="FILE",
+        dest="entrypoints_file", default=None,
+        type=_validate_entrypoints_file,
+        help="エントリーポイントクラスを1行1件で記載したファイル (# コメント/空行はスキップ)",
+    )
+    p_ingest.add_argument(
+        "--cg-algorithm", metavar="ALGO",
+        choices=["cha", "spark"],
+        default="cha",
+        help="Soot 呼び出しグラフ生成アルゴリズム (cha: 高速/軽量, spark: 精密/重)。デフォルト: cha",
+    )
 
     # --- query ---
     p_query = subparsers.add_parser(

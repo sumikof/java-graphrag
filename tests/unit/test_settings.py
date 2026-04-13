@@ -5,6 +5,35 @@ from config.settings import Settings, get_settings
 
 
 # ---------------------------------------------------------------------------
+# Hermetic fixture: Settings reads both os.environ and a project-root .env
+# via pydantic-settings, so default-value assertions must run in an
+# environment with neither source present. Otherwise a developer who
+# exports LLM_API_KEY, or who has a real .env in the repo root, will
+# see spurious failures (and worse, leaked secrets in assertion output).
+# ---------------------------------------------------------------------------
+
+_SETTINGS_ENV_VARS = (
+    "NEO4J_URI",
+    "NEO4J_USERNAME",
+    "NEO4J_PASSWORD",
+    "LLM_API_KEY",
+    "LLM_BASE_URL",
+    "EMBEDDING_MODEL",
+    "EMBEDDING_DIMENSIONS",
+    "EMBEDDING_BATCH_SIZE",
+)
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_settings_env(monkeypatch, tmp_path):
+    for var in _SETTINGS_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    # pydantic-settings resolves `env_file=".env"` relative to cwd, so
+    # chdir to an empty tmp dir to prevent the project .env from loading.
+    monkeypatch.chdir(tmp_path)
+
+
+# ---------------------------------------------------------------------------
 # Default values
 # ---------------------------------------------------------------------------
 

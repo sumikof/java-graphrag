@@ -25,6 +25,8 @@ class IngestionConfig:
     soot_jar_path: str | None = None
     schema_name: str | None = None
     doc_type: str = "design_doc"
+    entrypoints: list[str] = field(default_factory=list)
+    cg_algorithm: str = "cha"
 
 
 class IngestionPipeline:
@@ -102,9 +104,22 @@ class IngestionPipeline:
 
         # Step 4: Bytecode analysis (Soot)
         if cfg.bytecode_classpath and cfg.soot_jar_path:
-            logger.info("Analyzing bytecode via Soot: %s", cfg.bytecode_classpath)
+            if not cfg.entrypoints:
+                logger.warning(
+                    "--bytecode が指定されましたがエントリーポイントが未指定です。"
+                    "全クラスをエントリーポイントとして扱うため解析に時間がかかる可能性があります。"
+                    "高速化のため --entrypoint または --entrypoints-file の利用を検討してください。"
+                )
+            logger.info(
+                "Analyzing bytecode via Soot: %s (entrypoints=%d, cg=%s)",
+                cfg.bytecode_classpath, len(cfg.entrypoints), cfg.cg_algorithm,
+            )
             soot_analyzer = SootAnalyzer(soot_jar_path=cfg.soot_jar_path)
-            soot_result = soot_analyzer.analyze(cfg.bytecode_classpath)
+            soot_result = soot_analyzer.analyze(
+                cfg.bytecode_classpath,
+                entrypoints=cfg.entrypoints,
+                cg_algorithm=cfg.cg_algorithm,
+            )
             if soot_result.error:
                 logger.warning("Soot analysis failed: %s", soot_result.error)
             else:

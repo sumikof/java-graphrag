@@ -69,7 +69,8 @@
 |---|---|---|
 | Python | 3.11 以上 | パイプライン・APIサーバ |
 | Docker / Docker Compose | 最新版 | Neo4j 起動 |
-| Java / JDK | 11 以上 | Soot によるバイトコード解析（任意） |
+| Java / JDK | 21 以上 | Soot によるバイトコード解析（任意） |
+| Maven | 3.8 以上 | CallGraphExporter のビルド（Soot使用時のみ） |
 | OpenAI API キー | - | Embedding・LLM レポート生成 |
 
 ---
@@ -99,6 +100,21 @@ LLM_API_KEY=sk-...                   # OpenAI API キー
 ```
 
 > セキュリティ要件に応じて `LLM_BASE_URL` を Azure OpenAI やプライベートクラウドのエンドポイントに変更できます。
+
+---
+
+### 8.2.1 CallGraphExporter のビルド (Soot 使用時のみ)
+
+Soot による呼び出しグラフ解析を使用する場合は、`javalib/call-graph-exporter/`
+に同梱した Maven プロジェクトからビルドしてください。
+
+```bash
+cd javalib/call-graph-exporter
+mvn package
+# → target/call-graph-exporter.jar が生成されます
+```
+
+生成された JAR のパスを、後述の `--soot-jar` オプションに指定します。
 
 ---
 
@@ -147,7 +163,30 @@ python graphrag.py ingest \
 python graphrag.py ingest \
     --java-src ./src/main/java \
     --bytecode ./target/classes \
-    --soot-jar ./soot/CallGraphExporter.jar
+    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar
+
+# エントリーポイント指定で高速解析
+python graphrag.py ingest \
+    --java-src ./src/main/java \
+    --bytecode ./target/classes \
+    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar \
+    --entrypoint com.example.batch.BatchAMain \
+    --entrypoint com.example.api.LoginController
+
+# 大量のエントリーポイントはファイルで指定
+python graphrag.py ingest \
+    --java-src ./src/main/java \
+    --bytecode ./target/classes \
+    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar \
+    --entrypoints-file ./entrypoints.txt
+
+# より精密な解析が必要な場合 (SPARK、メモリ消費大)
+python graphrag.py ingest \
+    --java-src ./src/main/java \
+    --bytecode ./target/classes \
+    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar \
+    --entrypoint com.example.batch.BatchAMain \
+    --cg-algorithm spark
 ```
 
 ```
@@ -174,6 +213,8 @@ python graphrag.py ingest \
 | `--ddl-dir` | sqlglot | Table / Column |
 | `--doc` | テキストチャンク化 | Document |
 | `--bytecode` + `--soot-jar` | Soot（任意） | CALLS エッジ |
+| `--entrypoint` / `--entrypoints-file` | Soot の起点指定（高速化） | CALLS エッジ |
+| `--cg-algorithm {cha,spark}` | Soot アルゴリズム選択 | CALLS エッジ |
 
 #### 大規模リポジトリ・複数エントリーポイントがある場合
 
@@ -200,13 +241,46 @@ Soot はバイトコードから呼び出し関係を解析するため、複数
 # 単一ディレクトリにビルド済みの場合
 python graphrag.py ingest --java-src ./src/main/java \
     --bytecode ./target/classes \
-    --soot-jar ./soot/CallGraphExporter.jar
+    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar
 
 # バッチごとに独立したJARがある場合（: 区切りで複数指定）
 python graphrag.py ingest --java-src ./src/main/java \
     --bytecode "./target/batch-a.jar:./target/batch-b.jar:./target/common.jar" \
-    --soot-jar ./soot/CallGraphExporter.jar
+    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar
 ```
+
+**Soot のエントリーポイント指定 (高速化):**
+
+大規模プロジェクトでは、バッチや API コントローラのクラスを `--entrypoint`
+で明示することで解析時間を大幅に短縮できます。エントリーポイントを指定しない
+場合、Soot は classpath 上の全クラスを起点として扱うため非常に遅くなります。
+
+```bash
+# エントリーポイントファイルの例
+cat > entrypoints.txt <<'EOF'
+com.example.batch.BatchAMain
+com.example.batch.BatchBMain
+com.example.api.LoginController
+com.example.api.UserController
+EOF
+
+python graphrag.py ingest --java-src ./src/main/java \
+    --bytecode ./target/classes \
+    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar \
+    --entrypoints-file ./entrypoints.txt
+```
+
+**エントリーポイント選択規則:**
+- 指定クラスに `public static void main(String[])` があればそれを起点とします (バッチ向け)
+- 無ければクラス内の全 `public` メソッドを起点とします (API コントローラ向け)
+- バッチと API コントローラが混在していても、クラスを指定するだけで自動判別されます
+- 見つからないクラスは警告ログを出してスキップされます
+
+**SPARK モードの注意:**
+
+`--cg-algorithm spark` は points-to 解析ベースでより精密な結果が得られますが、
+メモリ消費が大きくなります。大規模プロジェクトでは JVM のヒープサイズを
+`JAVA_TOOL_OPTIONS="-Xmx8g"` 等で増やしてから実行してください。
 
 ---
 
@@ -313,3 +387,10 @@ pytest tests/ -v
 ```
 
 235 件のユニットテストが通過することを確認してください。
+
+**Java 側テスト (Soot 使用時):**
+
+```bash
+cd javalib/call-graph-exporter
+mvn test
+```
