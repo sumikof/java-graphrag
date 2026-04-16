@@ -447,8 +447,7 @@ class TestEmbedding:
 
         texts_called = [c.args[0] for c in embedder.embed_batch.call_args_list]
         assert any(
-            any("TABLE_0" in t for t in call_texts)
-            for call_texts in texts_called
+            "TABLE_0" in t for batch in texts_called for t in batch
         ), "Expected embed_batch to be called with Table text"
 
 
