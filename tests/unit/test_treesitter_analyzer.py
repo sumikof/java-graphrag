@@ -131,7 +131,6 @@ def test_javadoc_extracted(analyzer, java_file):
 def test_class_javadoc_extracted(analyzer, java_file):
     result = analyzer.analyze_file(java_file)
     user_service = next(c for c in result.classes if c.name == "UserService")
-    assert user_service.javadoc is not None
     assert "User service class" in user_service.javadoc
 
 

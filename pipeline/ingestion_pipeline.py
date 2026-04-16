@@ -172,7 +172,7 @@ class IngestionPipeline:
             node.embedding = embedding
 
     def _class_text(self, node) -> str:
-        """Text for embedding a ClassNode: "{name} {package} {annotations} {javadoc}" """
+        """Text for embedding a ClassNode: "{name} {package} {' '.join(annotations)} {javadoc or ''}" """
         parts = [node.name, node.package]
         if node.annotations:
             parts.append(" ".join(node.annotations))

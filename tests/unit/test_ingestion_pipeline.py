@@ -517,6 +517,8 @@ class TestTextFunctions:
         node = make_class_node(0)
         node.javadoc = "/** ユーザー管理クラス */"
         text = self.pipeline._class_text(node)
+        # The raw Javadoc (including /** */ delimiters) is appended verbatim.
+        assert "/**" in text
         assert "ユーザー管理クラス" in text
 
     def test_class_text_without_javadoc_still_works(self):
