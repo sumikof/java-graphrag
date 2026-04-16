@@ -74,3 +74,14 @@ def test_setup_schema_uses_if_not_exists():
         assert "IF NOT EXISTS" in query, (
             f"Query is not idempotent (missing IF NOT EXISTS):\n{query}"
         )
+
+
+def test_setup_schema_creates_table_vector_index():
+    """setup_schema creates a vector index for Table.embedding."""
+    mock_driver, mock_session = make_mock_driver()
+    setup_schema(mock_driver, embedding_dimensions=1536)
+    executed = [c.args[0] for c in mock_session.run.call_args_list]
+    assert any(
+        "Table" in q and "embedding" in q and "VECTOR INDEX" in q
+        for q in executed
+    ), "Expected a VECTOR INDEX query referencing Table.embedding"

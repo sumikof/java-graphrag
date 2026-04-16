@@ -426,6 +426,31 @@ class TestEmbedding:
 
         embedder.embed_batch.assert_called()
 
+    def test_embed_nodes_called_for_tables(self, tmp_path):
+        sql_file = tmp_path / "schema.sql"
+        sql_file.write_text("CREATE TABLE TEST (ID INT NOT NULL);")
+
+        config = IngestionConfig(ddl_dir=str(tmp_path))
+        builder = make_mock_builder()
+        embedder = MagicMock()
+        embedder.embed_batch = MagicMock(return_value=[[0.1]])
+        pipeline = make_pipeline(config, builder=builder, embedder=embedder)
+
+        ddl_result = MagicMock()
+        ddl_result.tables = [make_table_node(0)]
+        ddl_result.columns = []
+        ddl_result.edges = []
+
+        with patch("pipeline.ingestion_pipeline.DDLAnalyzer") as MockDDL:
+            MockDDL.return_value.analyze_file.return_value = ddl_result
+            pipeline.run()
+
+        texts_called = [c.args[0] for c in embedder.embed_batch.call_args_list]
+        assert any(
+            any("TABLE_0" in t for t in call_texts)
+            for call_texts in texts_called
+        ), "Expected embed_batch to be called with Table text"
+
 
 # ---------------------------------------------------------------------------
 # Graph upsert calls
@@ -529,6 +554,30 @@ class TestTextFunctions:
         text = self.pipeline._document_text(node)
         assert "Doc 0" in text
         assert "Content of document 0" in text
+
+    def test_table_text_includes_physical_name(self):
+        node = make_table_node(0)
+        text = self.pipeline._table_text(node)
+        assert "TABLE_0" in text
+
+    def test_table_text_includes_logical_name_when_present(self):
+        node = make_table_node(0)
+        node.logical_name = "商品マスタ"
+        text = self.pipeline._table_text(node)
+        assert "TABLE_0" in text
+        assert "商品マスタ" in text
+
+    def test_table_text_includes_comment_when_present(self):
+        node = make_table_node(0)
+        node.comment = "Primary product table"
+        text = self.pipeline._table_text(node)
+        assert "TABLE_0" in text
+        assert "Primary product table" in text
+
+    def test_table_text_omits_empty_optionals(self):
+        node = make_table_node(0)
+        text = self.pipeline._table_text(node)
+        assert text.strip() == "TABLE_0"
 
 
 # ---------------------------------------------------------------------------

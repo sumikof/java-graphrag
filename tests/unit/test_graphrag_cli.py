@@ -163,3 +163,15 @@ class TestEntrypointsUnion:
         assert exc.value.code == 1
         err = capsys.readouterr().err
         assert "不正なクラス名" in err
+
+
+class TestQueryTypes:
+    def test_query_accepts_table_type(self, parser):
+        args = parser.parse_args(["query", "店", "--types", "Table"])
+        assert args.types == ["Table"]
+
+    def test_query_accepts_multiple_types_including_table(self, parser):
+        args = parser.parse_args(
+            ["query", "店", "--types", "Method", "Table", "Column"]
+        )
+        assert args.types == ["Method", "Table", "Column"]

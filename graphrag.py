@@ -355,7 +355,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_query.add_argument("--top-k", type=int, default=10, metavar="N",
         help="セマンティック検索のヒット件数（デフォルト: 10）")
     p_query.add_argument("--types", nargs="+", metavar="TYPE",
-        choices=["Method", "Document", "Column", "Variable", "Class"],
+        choices=["Method", "Document", "Column", "Variable", "Class", "Table"],
         help="検索対象のノード種別（指定しない場合は全種別）")
     p_query.add_argument("--no-llm", action="store_true",
         help="LLMレポート生成をスキップし、グラフ検索結果のみ表示する")

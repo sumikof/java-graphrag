@@ -24,6 +24,7 @@ class SemanticSearch:
         "Column": "vector_column_embedding",
         "Variable": "vector_variable_embedding",
         "Class": "vector_class_embedding",
+        "Table": "vector_table_embedding",
     }
 
     def __init__(self, client: Neo4jClient, embedding_service: EmbeddingService):

@@ -33,8 +33,8 @@ def test_search_calls_embed_text(searcher, mock_embedder, mock_client):
 def test_search_queries_all_default_types(searcher, mock_client, mock_embedder):
     mock_client.run_query.return_value = []
     searcher.search("test query")
-    # Should have called run_query for each of the 5 default types
-    assert mock_client.run_query.call_count == 5
+    # Should have called run_query for each of the 6 default types
+    assert mock_client.run_query.call_count == 6
 
 
 def test_search_queries_only_specified_node_types(searcher, mock_client, mock_embedder):
@@ -123,3 +123,11 @@ def test_search_raises_on_unknown_node_type(mock_client, mock_embedder):
     search = SemanticSearch(mock_client, mock_embedder)
     with pytest.raises(ValueError, match="Unknown node_type"):
         search.search("query", node_types=["UnknownType"])
+
+
+def test_search_uses_correct_index_for_table(searcher, mock_client, mock_embedder):
+    mock_client.run_query.return_value = []
+    searcher.search("test", node_types=["Table"])
+    call_args = mock_client.run_query.call_args
+    cypher = call_args[0][0]
+    assert "vector_table_embedding" in cypher

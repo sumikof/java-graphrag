@@ -139,6 +139,7 @@ class IngestionPipeline:
             self._builder.batch_upsert_nodes(all_variables, "Variable")
 
         if all_tables:
+            self._embed_nodes(all_tables, self._table_text)
             self._builder.batch_upsert_nodes(all_tables, "Table")
 
         if all_columns:
@@ -190,6 +191,15 @@ class IngestionPipeline:
 
     def _column_text(self, node) -> str:
         """Text for embedding a ColumnNode: "{physical_name} {logical_name or ''} {comment or ''}" """
+        parts = [node.physical_name]
+        if node.logical_name:
+            parts.append(node.logical_name)
+        if node.comment:
+            parts.append(node.comment)
+        return " ".join(p for p in parts if p)
+
+    def _table_text(self, node) -> str:
+        """Text for embedding a TableNode: "{physical_name} {logical_name or ''} {comment or ''}" """
         parts = [node.physical_name]
         if node.logical_name:
             parts.append(node.logical_name)
