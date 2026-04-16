@@ -103,6 +103,7 @@ class TreeSitterAnalyzer:
                 raw_type = "abstract_class"
 
             annotations = self._extract_annotations_from_node(node, source)
+            javadoc = self._extract_javadoc(node, source)
             class_id = f"{package}.{name}" if package else name
 
             results.append(
@@ -115,6 +116,7 @@ class TreeSitterAnalyzer:
                     package=package,
                     annotations=annotations,
                     source_hash=source_hash,
+                    javadoc=javadoc,
                 )
             )
 

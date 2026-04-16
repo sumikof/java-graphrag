@@ -128,6 +128,40 @@ def test_javadoc_extracted(analyzer, java_file):
     assert "Find user" in find_by_id.javadoc or "userId" in find_by_id.javadoc
 
 
+def test_class_javadoc_extracted(analyzer, java_file):
+    result = analyzer.analyze_file(java_file)
+    user_service = next(c for c in result.classes if c.name == "UserService")
+    assert user_service.javadoc is not None
+    assert "User service class" in user_service.javadoc
+
+
+def test_class_javadoc_none_when_absent(analyzer, tmp_path):
+    """A class with no preceding /** ... */ block comment has javadoc=None."""
+    src = (
+        "package com.example;\n"
+        "public class NoDocClass {}\n"
+    )
+    f = tmp_path / "NoDocClass.java"
+    f.write_text(src, encoding="utf-8")
+    result = analyzer.analyze_file(f)
+    no_doc = next(c for c in result.classes if c.name == "NoDocClass")
+    assert no_doc.javadoc is None
+
+
+def test_class_javadoc_ignores_plain_block_comment(analyzer, tmp_path):
+    """A /* ... */ (non-Javadoc) comment before a class must not be captured."""
+    src = (
+        "package com.example;\n"
+        "/* just a note, not javadoc */\n"
+        "public class PlainCommentClass {}\n"
+    )
+    f = tmp_path / "PlainCommentClass.java"
+    f.write_text(src, encoding="utf-8")
+    result = analyzer.analyze_file(f)
+    cls = next(c for c in result.classes if c.name == "PlainCommentClass")
+    assert cls.javadoc is None
+
+
 # ---------------------------------------------------------------------------
 # 6. source_hash is non-empty hex string
 # ---------------------------------------------------------------------------

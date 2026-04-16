@@ -37,6 +37,7 @@ class ClassNode(GraphNode):
     implements: list[str] = []
     extends: Optional[str] = None
     source_hash: Optional[str] = None
+    javadoc: Optional[str] = None
 
 
 class MethodNode(GraphNode):

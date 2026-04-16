@@ -513,6 +513,19 @@ class TestTextFunctions:
         assert "@Service" in text
         assert "@Transactional" in text
 
+    def test_class_text_includes_javadoc(self):
+        node = make_class_node(0)
+        node.javadoc = "/** ユーザー管理クラス */"
+        text = self.pipeline._class_text(node)
+        assert "ユーザー管理クラス" in text
+
+    def test_class_text_without_javadoc_still_works(self):
+        node = make_class_node(0)
+        # node.javadoc stays None
+        text = self.pipeline._class_text(node)
+        assert "Class0" in text
+        assert "com.example" in text
+
     def test_method_text_includes_name_and_signature(self):
         node = make_method_node(0)
         text = self.pipeline._method_text(node)
