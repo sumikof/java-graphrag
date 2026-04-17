@@ -106,7 +106,7 @@ class SemanticSearch:
             raise ValueError(
                 f"Label '{label}' is not indexed. Valid: {list(self.INDEX_MAP)}"
             )
-        if not embedding:
+        if embedding is None:
             raise ValueError(f"Node '{node_id}' has no embedding")
 
         # 2. Query the vector index, fetching one extra to allow self-exclusion
