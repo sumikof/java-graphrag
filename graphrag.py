@@ -213,7 +213,7 @@ def cmd_query(args: argparse.Namespace) -> None:
 
             # 4. LLMレポート生成
             report = ""
-            if not args.no_llm:
+            if not args.no_llm and args.similar_to is None:
                 reporter = LLMReporter(
                     api_key=s.llm_api_key,
                     base_url=s.llm_base_url,

@@ -251,6 +251,41 @@ class TestQuerySimilarTo:
         )
         fake_searcher.search.assert_not_called()
 
+    def test_cmd_query_skips_llm_when_similar_to(self, parser, monkeypatch):
+        from graphrag import cmd_query
+        from unittest.mock import MagicMock
+
+        fake_searcher = MagicMock()
+        fake_searcher.find_similar_nodes.return_value = []
+
+        fake_traversal = MagicMock()
+        fake_traversal.get_related_documents.return_value = []
+        fake_traversal.get_related_tables.return_value = []
+
+        fake_client = MagicMock()
+        fake_client.__enter__ = MagicMock(return_value=fake_client)
+        fake_client.__exit__ = MagicMock(return_value=False)
+
+        monkeypatch.setattr("graph.neo4j_client.Neo4jClient",
+                            lambda *a, **k: fake_client)
+        monkeypatch.setattr("query_engine.semantic_search.SemanticSearch",
+                            lambda *a, **k: fake_searcher)
+        monkeypatch.setattr("query_engine.graph_traversal.GraphTraversal",
+                            lambda *a, **k: fake_traversal)
+        monkeypatch.setattr("embedder.embedding_service.OpenAI",
+                            lambda *a, **k: MagicMock())
+
+        with monkeypatch.context() as m:
+            mock_reporter_cls = MagicMock()
+            m.setattr("query_engine.llm_reporter.LLMReporter", mock_reporter_cls)
+
+            args = parser.parse_args([
+                "query", "--similar-to", "SHOP_MST", "--top-k", "3",
+            ])
+            cmd_query(args)
+
+        mock_reporter_cls.assert_not_called()
+
     def test_cmd_query_routes_to_search_for_question(self, parser, monkeypatch):
         from graphrag import cmd_query
         from unittest.mock import MagicMock
