@@ -279,7 +279,9 @@ class TestQuerySimilarTo:
         args = parser.parse_args(["query", "認証処理", "--no-llm"])
         cmd_query(args)
 
-        fake_searcher.search.assert_called_once()
+        fake_searcher.search.assert_called_once_with(
+            "認証処理", node_types=None, top_k=10,
+        )
         fake_searcher.find_similar_nodes.assert_not_called()
 
     def test_cmd_query_surfaces_value_error_from_find_similar(

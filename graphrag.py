@@ -371,7 +371,9 @@ def build_parser() -> argparse.ArgumentParser:
   python graphrag.py query "注文処理の影響範囲を教えてください" --depth 4 --top-k 15
   python graphrag.py query "USER_MSTテーブルにアクセスする処理は？" --types Method Column
   python graphrag.py query "認証処理の呼び出し元は？" --no-llm
-  python graphrag.py query "認証処理の仕様は？" --json""",
+  python graphrag.py query "認証処理の仕様は？" --json
+  python graphrag.py query --similar-to SHOP_MST --top-k 5
+  python graphrag.py query --similar-to com.example.BranchService --no-llm""",
     )
     p_query.add_argument("question", nargs="?", default=None,
         help="調査したい内容を自然言語で入力してください "
