@@ -175,3 +175,138 @@ class TestQueryTypes:
             ["query", "店", "--types", "Method", "Table", "Column"]
         )
         assert args.types == ["Method", "Table", "Column"]
+
+
+class TestQuerySimilarTo:
+    def test_parser_accepts_similar_to(self, parser):
+        args = parser.parse_args(["query", "--similar-to", "SHOP_MST"])
+        assert args.similar_to == "SHOP_MST"
+        assert args.question is None
+
+    def test_parser_allows_no_positional(self, parser):
+        args = parser.parse_args(["query", "--similar-to", "X"])
+        assert args.question is None
+
+    def test_parser_still_accepts_plain_question(self, parser):
+        args = parser.parse_args(["query", "認証処理の影響範囲"])
+        assert args.question == "認証処理の影響範囲"
+        assert args.similar_to is None
+
+    def test_parser_accepts_question_and_similar_to_simultaneously(self, parser):
+        """Parser-level: both allowed. cmd_query enforces exclusivity at runtime."""
+        args = parser.parse_args(["query", "foo", "--similar-to", "X"])
+        assert args.question == "foo"
+        assert args.similar_to == "X"
+
+    def test_cmd_query_errors_when_both_missing(self, parser, capsys):
+        from graphrag import cmd_query
+        args = parser.parse_args(["query"])
+        with pytest.raises(SystemExit) as exc:
+            cmd_query(args)
+        assert exc.value.code == 1
+        err = capsys.readouterr().err
+        assert "question" in err and "similar-to" in err
+
+    def test_cmd_query_errors_when_both_given(self, parser, capsys):
+        from graphrag import cmd_query
+        args = parser.parse_args(["query", "foo", "--similar-to", "X"])
+        with pytest.raises(SystemExit) as exc:
+            cmd_query(args)
+        assert exc.value.code == 1
+        err = capsys.readouterr().err
+        assert "同時に指定" in err
+
+    def test_cmd_query_routes_to_find_similar_nodes(self, parser, monkeypatch):
+        from graphrag import cmd_query
+        from unittest.mock import MagicMock
+
+        fake_searcher = MagicMock()
+        fake_searcher.find_similar_nodes.return_value = []
+        fake_searcher.search = MagicMock()
+
+        fake_traversal = MagicMock()
+        fake_traversal.get_related_documents.return_value = []
+        fake_traversal.get_related_tables.return_value = []
+
+        fake_client = MagicMock()
+        fake_client.__enter__ = MagicMock(return_value=fake_client)
+        fake_client.__exit__ = MagicMock(return_value=False)
+
+        monkeypatch.setattr("graph.neo4j_client.Neo4jClient",
+                            lambda *a, **k: fake_client)
+        monkeypatch.setattr("query_engine.semantic_search.SemanticSearch",
+                            lambda *a, **k: fake_searcher)
+        monkeypatch.setattr("query_engine.graph_traversal.GraphTraversal",
+                            lambda *a, **k: fake_traversal)
+        monkeypatch.setattr("embedder.embedding_service.OpenAI",
+                            lambda *a, **k: MagicMock())
+
+        args = parser.parse_args([
+            "query", "--similar-to", "SHOP_MST", "--no-llm", "--top-k", "3",
+        ])
+        cmd_query(args)
+
+        fake_searcher.find_similar_nodes.assert_called_once_with(
+            "SHOP_MST", top_k=3,
+        )
+        fake_searcher.search.assert_not_called()
+
+    def test_cmd_query_routes_to_search_for_question(self, parser, monkeypatch):
+        from graphrag import cmd_query
+        from unittest.mock import MagicMock
+
+        fake_searcher = MagicMock()
+        fake_searcher.search.return_value = []
+        fake_searcher.find_similar_nodes = MagicMock()
+
+        fake_traversal = MagicMock()
+        fake_traversal.get_related_documents.return_value = []
+        fake_traversal.get_related_tables.return_value = []
+
+        fake_client = MagicMock()
+        fake_client.__enter__ = MagicMock(return_value=fake_client)
+        fake_client.__exit__ = MagicMock(return_value=False)
+
+        monkeypatch.setattr("graph.neo4j_client.Neo4jClient",
+                            lambda *a, **k: fake_client)
+        monkeypatch.setattr("query_engine.semantic_search.SemanticSearch",
+                            lambda *a, **k: fake_searcher)
+        monkeypatch.setattr("query_engine.graph_traversal.GraphTraversal",
+                            lambda *a, **k: fake_traversal)
+        monkeypatch.setattr("embedder.embedding_service.OpenAI",
+                            lambda *a, **k: MagicMock())
+
+        args = parser.parse_args(["query", "認証処理", "--no-llm"])
+        cmd_query(args)
+
+        fake_searcher.search.assert_called_once()
+        fake_searcher.find_similar_nodes.assert_not_called()
+
+    def test_cmd_query_surfaces_value_error_from_find_similar(
+        self, parser, monkeypatch, capsys,
+    ):
+        from graphrag import cmd_query
+        from unittest.mock import MagicMock
+
+        fake_searcher = MagicMock()
+        fake_searcher.find_similar_nodes.side_effect = ValueError(
+            "Node not found: MISSING"
+        )
+
+        fake_client = MagicMock()
+        fake_client.__enter__ = MagicMock(return_value=fake_client)
+        fake_client.__exit__ = MagicMock(return_value=False)
+
+        monkeypatch.setattr("graph.neo4j_client.Neo4jClient",
+                            lambda *a, **k: fake_client)
+        monkeypatch.setattr("query_engine.semantic_search.SemanticSearch",
+                            lambda *a, **k: fake_searcher)
+        monkeypatch.setattr("embedder.embedding_service.OpenAI",
+                            lambda *a, **k: MagicMock())
+
+        args = parser.parse_args(["query", "--similar-to", "MISSING"])
+        with pytest.raises(SystemExit) as exc:
+            cmd_query(args)
+        assert exc.value.code == 1
+        err = capsys.readouterr().err
+        assert "Node not found" in err or "MISSING" in err

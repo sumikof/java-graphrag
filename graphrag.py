@@ -137,6 +137,19 @@ def cmd_ingest(args: argparse.Namespace) -> None:
 # ---------------------------------------------------------------------------
 
 def cmd_query(args: argparse.Namespace) -> None:
+    if args.question is None and args.similar_to is None:
+        print(
+            "エラー: question または --similar-to のいずれかを指定してください",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if args.question is not None and args.similar_to is not None:
+        print(
+            "エラー: question と --similar-to は同時に指定できません",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     from config.settings import get_settings
     from embedder.embedding_service import EmbeddingService
     from graph.neo4j_client import Neo4jClient
@@ -155,13 +168,22 @@ def cmd_query(args: argparse.Namespace) -> None:
 
     try:
         with Neo4jClient(s.neo4j_uri, s.neo4j_username, s.neo4j_password) as client:
-            # 1. セマンティック検索
+            # 1. セマンティック検索 or ノード類似検索
             searcher = SemanticSearch(client, embedding_service)
-            seed_results = searcher.search(
-                args.question,
-                node_types=args.types,
-                top_k=args.top_k,
-            )
+            if args.similar_to is not None:
+                try:
+                    seed_results = searcher.find_similar_nodes(
+                        args.similar_to, top_k=args.top_k,
+                    )
+                except ValueError as ve:
+                    print(f"エラー: {ve}", file=sys.stderr)
+                    sys.exit(1)
+            else:
+                seed_results = searcher.search(
+                    args.question,
+                    node_types=args.types,
+                    top_k=args.top_k,
+                )
 
             seed_node_ids = [r.node_id for r in seed_results]
             seed_nodes_dicts = [
@@ -211,6 +233,7 @@ def cmd_query(args: argparse.Namespace) -> None:
     if args.output_json:
         output = {
             "question": args.question,
+            "similar_to": args.similar_to,
             "report": report,
             "seed_nodes": seed_nodes_dicts,
             "impacted_nodes": impacted_nodes,
@@ -227,7 +250,8 @@ def cmd_query(args: argparse.Namespace) -> None:
             print(report)
             print()
         print("─" * 60)
-        print(f"セマンティック検索ヒット: {len(seed_results)} 件")
+        header = "類似ノード" if args.similar_to is not None else "セマンティック検索ヒット"
+        print(f"{header}: {len(seed_results)} 件")
         for r in seed_results[:5]:
             print(f"  [{r.node_type}] {r.node_id}  (score: {r.score:.4f})")
         if len(seed_results) > 5:
@@ -349,7 +373,13 @@ def build_parser() -> argparse.ArgumentParser:
   python graphrag.py query "認証処理の呼び出し元は？" --no-llm
   python graphrag.py query "認証処理の仕様は？" --json""",
     )
-    p_query.add_argument("question", help="調査したい内容を自然言語で入力してください")
+    p_query.add_argument("question", nargs="?", default=None,
+        help="調査したい内容を自然言語で入力してください "
+             "(--similar-to と排他)")
+    p_query.add_argument("--similar-to", metavar="NODE_ID",
+        dest="similar_to", default=None,
+        help="指定ノードに類似する同一ラベルのノードを検索します "
+             "(question と排他、--types は無視)")
     p_query.add_argument("--depth", type=int, default=3, metavar="N",
         help="グラフ探索の深さ（デフォルト: 3）")
     p_query.add_argument("--top-k", type=int, default=10, metavar="N",
