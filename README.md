@@ -52,6 +52,7 @@
  1. **セマンティック検索機能:** 開発者の自然言語による質問（例: 「特定の仕様変更に関連する既存機能はどこか」）をベクトル化し、Neo4j内の関連するドキュメント、カラム、変数を特定する機能。
  2. **グラフ探索機能 (Traversals):** 特定したノードを起点に、Sootが生成した CALLS エッジ等を階層的に辿り、影響を受ける全コンポーネント（呼び出し元のAPIやバッチ処理など）を網羅的に収集する機能。
  3. **LLM統合・レポート生成:** 収集したグラフ構造（コンポーネントの依存関係）と周辺ドキュメントのテキスト情報をLLMにプロンプトとして渡し、人間が理解しやすい影響調査レポートや、修正すべきコード箇所のガイドを生成する機能。
+ 4. **ノード間類似度検索:** 既存のグラフノードを起点に、同一種別内でコサイン類似度の高い他のノードを検索する機能。「店」「支店」「mise」「branch」のように多言語・多表現で同じ業務概念を指す要素を横断的に発見できる。
 ## 7. 非機能要件・運用要件
  * **更新サイクル:**
    * コード解析およびDB定義解析（Soot/Tree-sitter/DDL）は、CI/CDパイプラインに組み込み、定期ビルド時またはメインブランチへのマージ時に自動更新（差分更新、または全量再構築）を行うこと。
@@ -295,8 +296,9 @@ python graphrag.py query "ユーザー認証に関係するメソッドはどれ
 # 探索深度・ヒット件数を指定
 python graphrag.py query "注文処理の影響範囲を教えてください" --depth 4 --top-k 15
 
-# 検索対象ノード種別を絞り込む
+# 検索対象ノード種別を絞り込む（Table も検索可能）
 python graphrag.py query "USER_MSTテーブルにアクセスする処理は？" --types Method Column
+python graphrag.py query "店" --types Table
 
 # LLMレポートをスキップしてグラフ検索結果のみ表示
 python graphrag.py query "認証処理の呼び出し元は？" --no-llm
@@ -305,7 +307,24 @@ python graphrag.py query "認証処理の呼び出し元は？" --no-llm
 python graphrag.py query "認証処理の仕様は？" --json | jq .report
 ```
 
-**出力例:**
+#### ノード間類似度検索（`--similar-to`）
+
+既存のグラフノードを起点に、同一種別内で意味的に近いノードを検索します。自然言語クエリの代わりにノードIDを指定します。
+
+```bash
+# テーブル SHOP_MST に似た他のテーブルを探す
+python graphrag.py query --similar-to SHOP_MST --top-k 5
+
+# クラス BranchService に似た他のクラスを探す（LLMレポートなし）
+python graphrag.py query --similar-to com.example.BranchService --no-llm
+
+# JSON形式で出力
+python graphrag.py query --similar-to SHOP_MST --json
+```
+
+> `question`（自然言語）と `--similar-to`（ノードID）は排他です。両方指定するとエラーになります。
+
+**出力例（自然言語クエリ）:**
 
 ```
 ユーザー認証に関係する主なメソッドは以下の通りです...
@@ -323,6 +342,18 @@ python graphrag.py query "認証処理の仕様は？" --json | jq .report
   ...
 影響ノード: 12 件
 関連ドキュメント: 3 件
+```
+
+**出力例（`--similar-to` モード）:**
+
+```
+────────────────────────────────────────────────────────────
+類似ノード: 5 件
+  [Table] BRANCH_MST   (score: 0.9134)
+  [Table] STORE_MST    (score: 0.8821)
+  [Table] SHOP_DETAIL  (score: 0.8540)
+  [Table] AREA_MST     (score: 0.8103)
+  [Table] REGION_MST   (score: 0.7856)
 ```
 
 オプション一覧は `python graphrag.py query --help` で確認できます。
@@ -386,7 +417,7 @@ RETURN d.title, labels(node), node.id LIMIT 20
 pytest tests/ -v
 ```
 
-235 件のユニットテストが通過することを確認してください。
+298 件のユニットテストが通過することを確認してください。
 
 **Java 側テスト (Soot 使用時):**
 
