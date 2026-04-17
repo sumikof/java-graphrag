@@ -24,6 +24,7 @@ class SemanticSearch:
         "Column": "vector_column_embedding",
         "Variable": "vector_variable_embedding",
         "Class": "vector_class_embedding",
+        "Table": "vector_table_embedding",
     }
 
     def __init__(self, client: Neo4jClient, embedding_service: EmbeddingService):
@@ -72,5 +73,69 @@ class SemanticSearch:
                     )
                 )
 
+        results.sort(key=lambda r: r.score, reverse=True)
+        return results
+
+    def find_similar_nodes(
+        self,
+        node_id: str,
+        top_k: int = 10,
+    ) -> list[SearchResult]:
+        """
+        Return the top_k most similar nodes to the node identified by node_id.
+
+        Searches only within the same label as the query node (cross-type
+        similarity is not supported). The query node itself is excluded from
+        the returned results. Results are sorted by score descending.
+
+        Raises:
+            ValueError: if the node is not found, if its label is not in
+                        INDEX_MAP, or if it has no stored embedding.
+        """
+        # 1. Fetch the source node's label + embedding
+        rows = self._client.run_query(
+            "MATCH (n {id: $id}) "
+            "RETURN labels(n)[0] AS label, n.embedding AS embedding",
+            {"id": node_id},
+        )
+        if not rows:
+            raise ValueError(f"Node not found: {node_id}")
+        label = rows[0]["label"]
+        embedding = rows[0]["embedding"]
+        if label not in self.INDEX_MAP:
+            raise ValueError(
+                f"Label '{label}' is not indexed. Valid: {list(self.INDEX_MAP)}"
+            )
+        if embedding is None:
+            raise ValueError(f"Node '{node_id}' has no embedding")
+
+        # 2. Query the vector index, fetching one extra to allow self-exclusion
+        index_name = self.INDEX_MAP[label]
+        cypher = (
+            f"CALL db.index.vector.queryNodes('{index_name}', $k_plus_one, $embedding) "
+            "YIELD node, score "
+            "WHERE node.id <> $node_id "
+            "RETURN node.id AS node_id, score, labels(node)[0] AS node_type, "
+            "properties(node) AS props "
+            "LIMIT $top_k"
+        )
+        rows = self._client.run_query(
+            cypher,
+            {
+                "k_plus_one": top_k + 1,
+                "embedding": embedding,
+                "node_id": node_id,
+                "top_k": top_k,
+            },
+        )
+        results = [
+            SearchResult(
+                node_id=row["node_id"],
+                node_type=row["node_type"],
+                score=row["score"],
+                properties=row.get("props", {}),
+            )
+            for row in rows
+        ]
         results.sort(key=lambda r: r.score, reverse=True)
         return results

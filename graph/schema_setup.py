@@ -27,6 +27,7 @@ _VECTOR_INDEXES = [
     ("Document", "embedding"),
     ("Variable", "embedding"),
     ("Class", "embedding"),
+    ("Table", "embedding"),
 ]
 
 # Regular (B-tree) indexes: (label, property)
