@@ -94,3 +94,81 @@ def test_insert_and_list_entrypoint(store):
     eps = store.list_entrypoints("r5")
     assert len(eps) == 1
     assert eps[0].kind == EntrypointKind.HTTP_API
+
+
+from analysis.models import (
+    Section, Evidence, Level, TargetKind, SectionStatus, Run,
+)
+
+
+def _seed_run(store, rid="r_sec"):
+    store.insert_run(Run(rid, "/p", "{}", "pending", None, None, "2026-05-11T00:00:00", None))
+
+
+def test_upsert_section_and_get(store):
+    _seed_run(store)
+    sec = Section(
+        id="sec1", run_id="r_sec", level=Level.L4,
+        target_kind=TargetKind.ENTRYPOINT, target_id="ep1",
+        section_code="L4-04-call-sequence",
+        status=SectionStatus.PENDING,
+        content_md=None, summary_md=None,
+        model=None, tokens_in=None, tokens_out=None,
+        error=None,
+        created_at="2026-05-11T00:00:00",
+        updated_at="2026-05-11T00:00:00",
+    )
+    store.upsert_section(sec)
+    got = store.get_section("r_sec", Level.L4, TargetKind.ENTRYPOINT, "ep1", "L4-04-call-sequence")
+    assert got.id == "sec1"
+    assert got.status == SectionStatus.PENDING
+
+
+def test_upsert_section_is_idempotent(store):
+    _seed_run(store, "r2")
+    sec = Section("sec2", "r2", Level.L4, TargetKind.ENTRYPOINT, "ep1",
+                  "L4-04-call-sequence", SectionStatus.PENDING,
+                  None, None, None, None, None, None,
+                  "2026-05-11T00:00:00", "2026-05-11T00:00:00")
+    store.upsert_section(sec)
+    sec.status = SectionStatus.DONE
+    sec.content_md = "# done"
+    sec.updated_at = "2026-05-11T00:01:00"
+    store.upsert_section(sec)
+    got = store.get_section("r2", Level.L4, TargetKind.ENTRYPOINT, "ep1", "L4-04-call-sequence")
+    assert got.status == SectionStatus.DONE
+    assert got.content_md == "# done"
+
+
+def test_list_sections_by_status(store):
+    _seed_run(store, "r3")
+    for code, status in [
+        ("L4-04-call-sequence", SectionStatus.PENDING),
+        ("L4-05-db-access", SectionStatus.DONE),
+        ("L4-06-transaction-exception", SectionStatus.FAILED),
+    ]:
+        store.upsert_section(Section(
+            f"s_{code}", "r3", Level.L4, TargetKind.ENTRYPOINT, "ep1", code,
+            status, None, None, None, None, None, None,
+            "2026-05-11T00:00:00", "2026-05-11T00:00:00",
+        ))
+    runnable = store.list_sections("r3", statuses=[SectionStatus.PENDING, SectionStatus.FAILED])
+    assert {s.section_code for s in runnable} == {"L4-04-call-sequence", "L4-06-transaction-exception"}
+
+
+def test_insert_and_list_evidence(store):
+    _seed_run(store, "r4")
+    store.upsert_section(Section(
+        "s1", "r4", Level.L4, TargetKind.ENTRYPOINT, "ep1",
+        "L4-04-call-sequence", SectionStatus.DONE,
+        "# md", "summary", "gpt-4o", 100, 200, None,
+        "2026-05-11T00:00:00", "2026-05-11T00:00:00",
+    ))
+    store.insert_evidence(Evidence(
+        id="e1", section_id="s1", source_type="neo4j",
+        ref="method::com.example.order.OrderController.createOrder",
+        line_range=None, excerpt="public Order createOrder(...)",
+    ))
+    items = store.list_evidence("s1")
+    assert len(items) == 1
+    assert items[0].source_type == "neo4j"

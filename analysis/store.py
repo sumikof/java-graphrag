@@ -153,3 +153,93 @@ AnalysisStore.insert_feature = insert_feature
 AnalysisStore.list_features = list_features
 AnalysisStore.insert_entrypoint = insert_entrypoint
 AnalysisStore.list_entrypoints = list_entrypoints
+
+
+from analysis.models import Section, Evidence, Level, TargetKind, SectionStatus  # noqa: E402
+
+
+def _row_to_section(r) -> Section:
+    return Section(
+        id=r["id"], run_id=r["run_id"], level=Level(r["level"]),
+        target_kind=TargetKind(r["target_kind"]), target_id=r["target_id"],
+        section_code=r["section_code"], status=SectionStatus(r["status"]),
+        content_md=r["content_md"], summary_md=r["summary_md"],
+        model=r["model"], tokens_in=r["tokens_in"], tokens_out=r["tokens_out"],
+        error=r["error"], created_at=r["created_at"], updated_at=r["updated_at"],
+    )
+
+
+def upsert_section(self, s: Section) -> None:
+    with self._conn:
+        self._conn.execute(
+            """INSERT INTO section
+            (id, run_id, level, target_kind, target_id, section_code,
+             status, content_md, summary_md, model, tokens_in, tokens_out,
+             error, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(run_id, level, target_kind, target_id, section_code)
+            DO UPDATE SET
+                status=excluded.status,
+                content_md=excluded.content_md,
+                summary_md=excluded.summary_md,
+                model=excluded.model,
+                tokens_in=excluded.tokens_in,
+                tokens_out=excluded.tokens_out,
+                error=excluded.error,
+                updated_at=excluded.updated_at
+            """,
+            (s.id, s.run_id, s.level.value, s.target_kind.value, s.target_id,
+             s.section_code, s.status.value, s.content_md, s.summary_md,
+             s.model, s.tokens_in, s.tokens_out, s.error,
+             s.created_at, s.updated_at),
+        )
+
+
+def get_section(self, run_id, level: Level, target_kind: TargetKind,
+                target_id: str, section_code: str):
+    row = self._conn.execute(
+        """SELECT * FROM section
+        WHERE run_id = ? AND level = ? AND target_kind = ?
+          AND target_id = ? AND section_code = ?""",
+        (run_id, level.value, target_kind.value, target_id, section_code),
+    ).fetchone()
+    return _row_to_section(row) if row else None
+
+
+def list_sections(self, run_id: str, *, statuses=None, level=None) -> list[Section]:
+    sql = "SELECT * FROM section WHERE run_id = ?"
+    params: list = [run_id]
+    if statuses:
+        placeholders = ",".join("?" for _ in statuses)
+        sql += f" AND status IN ({placeholders})"
+        params.extend(s.value for s in statuses)
+    if level:
+        sql += " AND level = ?"
+        params.append(level.value)
+    sql += " ORDER BY level, target_id, section_code"
+    rows = self._conn.execute(sql, params).fetchall()
+    return [_row_to_section(r) for r in rows]
+
+
+def insert_evidence(self, e: Evidence) -> None:
+    with self._conn:
+        self._conn.execute(
+            """INSERT INTO evidence (id, section_id, source_type, ref, line_range, excerpt)
+            VALUES (?, ?, ?, ?, ?, ?)""",
+            (e.id, e.section_id, e.source_type, e.ref, e.line_range, e.excerpt),
+        )
+
+
+def list_evidence(self, section_id: str) -> list[Evidence]:
+    rows = self._conn.execute(
+        "SELECT * FROM evidence WHERE section_id = ? ORDER BY id", (section_id,)
+    ).fetchall()
+    return [Evidence(id=r["id"], section_id=r["section_id"], source_type=r["source_type"],
+                     ref=r["ref"], line_range=r["line_range"], excerpt=r["excerpt"]) for r in rows]
+
+
+AnalysisStore.upsert_section = upsert_section
+AnalysisStore.get_section = get_section
+AnalysisStore.list_sections = list_sections
+AnalysisStore.insert_evidence = insert_evidence
+AnalysisStore.list_evidence = list_evidence
