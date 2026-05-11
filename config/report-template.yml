@@ -1,0 +1,60 @@
+template_version: 1
+
+levels:
+  L1:
+    file: "L1-system-overview.md"
+    sections:
+      - code: L1-D-metrics
+        title: "1-D. システム規模メトリクス"
+      # Phase 2:
+      # - code: L1-A-system-purpose
+      #   title: "1-A. システム目的と業務上の役割"
+      # - code: L1-B-stakeholders
+      #   title: "1-B. 主要ステークホルダー・利用者像"
+      # - code: L1-C-business-domain
+      #   title: "1-C. 対象業務領域・主要ユースケース"
+      # - code: L1-E-system-boundaries
+      #   title: "1-E. システム境界・外部接続先"
+      # - code: L1-F-operational-model
+      #   title: "1-F. 運用形態"
+      # - code: L1-G-history
+      #   title: "1-G. システム変遷・歴史的経緯"
+      # - code: L1-2-tech-stack
+      #   title: "2. 技術スタック・フレームワーク検出"
+      # - code: L1-3-domain-map
+      #   title: "3. ドメイン一覧と相互依存"
+      # - code: L1-4-entrypoint-summary
+      #   title: "4. エントリーポイント分類別サマリ"
+      # - code: L1-5-cross-cutting
+      #   title: "5. 共通基盤"
+      # - code: L1-6-data-model-overview
+      #   title: "6. 主要データモデル概観"
+      # - code: L1-7-risks
+      #   title: "7. 横断的リスク・技術的負債"
+
+  L2:
+    file: "L2-{domain_slug}/README.md"
+    sections:
+      - code: L2-3-domain-entrypoints
+        title: "提供するエントリーポイント一覧"
+      # Phase 2: L2-1, L2-2, L2-4, L2-5, L2-6, L2-7
+
+  L3:
+    file: "L2-{domain_slug}/L3-{feature_slug}/README.md"
+    sections:
+      - code: L3-2-feature-classes
+        title: "構成クラスと役割"
+      # Phase 2: L3-1, L3-3, L3-4, L3-5, L3-6
+
+  L4:
+    file: "L2-{domain_slug}/L3-{feature_slug}/L4-{entrypoint_slug}.md"
+    sections:
+      - code: L4-04-call-sequence
+        title: "4. 処理シーケンス（呼出グラフ整形）"
+      # Phase 2: L4-01, L4-02, L4-03, L4-05 .. L4-10
+
+appendices:
+  - code: metrics
+    file: "appendix/metrics.md"
+  - code: evidence-index
+    file: "appendix/evidence-index.md"
