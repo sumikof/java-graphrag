@@ -110,7 +110,6 @@ def cmd_ingest(args: argparse.Namespace) -> None:
         api_key=s.llm_api_key,
         base_url=s.llm_base_url,
         model=s.embedding_model,
-        dimensions=s.embedding_dimensions,
         batch_size=s.embedding_batch_size,
     )
 
@@ -162,7 +161,6 @@ def cmd_query(args: argparse.Namespace) -> None:
         api_key=s.llm_api_key,
         base_url=s.llm_base_url,
         model=s.embedding_model,
-        dimensions=s.embedding_dimensions,
         batch_size=s.embedding_batch_size,
     )
 
