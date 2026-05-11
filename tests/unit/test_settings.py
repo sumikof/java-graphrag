@@ -21,6 +21,7 @@ _SETTINGS_ENV_VARS = (
     "EMBEDDING_MODEL",
     "EMBEDDING_DIMENSIONS",
     "EMBEDDING_BATCH_SIZE",
+    "LOG_LEVEL",
 )
 
 
@@ -85,6 +86,19 @@ def test_settings_default_embedding_batch_size():
     assert s.embedding_batch_size == 100
 
 
+def test_settings_default_log_level():
+    """Settings loads correct default for log_level."""
+    s = Settings()
+    assert s.log_level == "INFO"
+
+
+def test_settings_log_level_from_env(monkeypatch):
+    """Settings picks up LOG_LEVEL from environment."""
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    s = Settings()
+    assert s.log_level == "DEBUG"
+
+
 # ---------------------------------------------------------------------------
 # Types
 # ---------------------------------------------------------------------------
@@ -100,6 +114,7 @@ def test_settings_field_types():
     assert isinstance(s.embedding_model, str)
     assert isinstance(s.embedding_dimensions, int)
     assert isinstance(s.embedding_batch_size, int)
+    assert isinstance(s.log_level, str)
 
 
 # ---------------------------------------------------------------------------

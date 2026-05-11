@@ -13,12 +13,10 @@ class EmbeddingService:
         api_key: str,
         base_url: str,
         model: str,
-        dimensions: int,
         batch_size: int = 100,
     ):
         self._client = OpenAI(api_key=api_key, base_url=base_url)
         self._model = model
-        self._dimensions = dimensions
         self._batch_size = batch_size
 
     def embed_text(self, text: str) -> list[float]:
@@ -26,7 +24,6 @@ class EmbeddingService:
         response = self._client.embeddings.create(
             input=[text],
             model=self._model,
-            dimensions=self._dimensions,
         )
         return response.data[0].embedding
 
@@ -40,7 +37,6 @@ class EmbeddingService:
             response = self._client.embeddings.create(
                 input=batch,
                 model=self._model,
-                dimensions=self._dimensions,
             )
             # API returns results sorted by index, preserve order
             sorted_data = sorted(response.data, key=lambda x: x.index)

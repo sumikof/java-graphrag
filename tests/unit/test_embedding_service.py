@@ -38,7 +38,6 @@ def test_embedding_service_construction():
             api_key="test-key",
             base_url="https://api.openai.com/v1",
             model="text-embedding-3-small",
-            dimensions=1536,
         )
         mock_openai.assert_called_once_with(
             api_key="test-key",
@@ -58,7 +57,7 @@ def test_embed_text_returns_vector():
         mock_openai.return_value = client
 
         svc = EmbeddingService(
-            api_key="key", base_url="url", model="model", dimensions=3
+            api_key="key", base_url="url", model="model"
         )
         result = svc.embed_text("hello world")
 
@@ -73,14 +72,13 @@ def test_embed_text_calls_create_with_correct_params():
         mock_openai.return_value = client
 
         svc = EmbeddingService(
-            api_key="key", base_url="url", model="my-model", dimensions=8
+            api_key="key", base_url="url", model="my-model"
         )
         svc.embed_text("test input")
 
         client.embeddings.create.assert_called_once_with(
             input=["test input"],
             model="my-model",
-            dimensions=8,
         )
 
 
@@ -92,13 +90,13 @@ def test_embed_text_wraps_single_text_in_list():
         mock_openai.return_value = client
 
         svc = EmbeddingService(
-            api_key="key", base_url="url", model="m", dimensions=2
+            api_key="key", base_url="url", model="m"
         )
         svc.embed_text("single text")
 
         args, kwargs = client.embeddings.create.call_args
         assert kwargs["input"] == ["single text"]
-        assert kwargs["dimensions"] == 2
+        assert "dimensions" not in kwargs
 
 
 # ---------------------------------------------------------------------------
@@ -112,7 +110,7 @@ def test_embed_batch_empty_list_returns_empty():
         mock_openai.return_value = client
 
         svc = EmbeddingService(
-            api_key="key", base_url="url", model="m", dimensions=4
+            api_key="key", base_url="url", model="m"
         )
         result = svc.embed_batch([])
 
@@ -134,7 +132,7 @@ def test_embed_batch_single_batch():
         mock_openai.return_value = client
 
         svc = EmbeddingService(
-            api_key="key", base_url="url", model="m", dimensions=4, batch_size=10
+            api_key="key", base_url="url", model="m", batch_size=10
         )
         result = svc.embed_batch(texts)
 
@@ -153,7 +151,7 @@ def test_embed_batch_respects_batch_size_call_count():
 
     call_count = 0
 
-    def fake_create(input, model, dimensions=None):
+    def fake_create(input, model):
         nonlocal call_count
         call_count += 1
         data = [_make_embedding_item(j, [float(j)] * 4) for j in range(len(input))]
@@ -167,7 +165,7 @@ def test_embed_batch_respects_batch_size_call_count():
         mock_openai.return_value = client
 
         svc = EmbeddingService(
-            api_key="key", base_url="url", model="m", dimensions=4, batch_size=3
+            api_key="key", base_url="url", model="m", batch_size=3
         )
         result = svc.embed_batch(texts)
 
@@ -182,7 +180,7 @@ def test_embed_batch_correct_batches_sent():
 
     batches_sent = []
 
-    def fake_create(input, model, dimensions=None):
+    def fake_create(input, model):
         batches_sent.append(list(input))
         data = [_make_embedding_item(j, [0.0]) for j in range(len(input))]
         resp = MagicMock()
@@ -195,7 +193,7 @@ def test_embed_batch_correct_batches_sent():
         mock_openai.return_value = client
 
         svc = EmbeddingService(
-            api_key="key", base_url="url", model="m", dimensions=1, batch_size=batch_size
+            api_key="key", base_url="url", model="m", batch_size=batch_size
         )
         svc.embed_batch(texts)
 
@@ -213,7 +211,7 @@ def test_embed_batch_preserves_order_within_batch():
     with patch("embedder.embedding_service.OpenAI") as mock_openai:
         client = MagicMock()
 
-        def fake_create(input, model, dimensions=None):
+        def fake_create(input, model):
             # Return items in reverse order
             data = [
                 _make_embedding_item(2, [3.0]),
@@ -228,7 +226,7 @@ def test_embed_batch_preserves_order_within_batch():
         mock_openai.return_value = client
 
         svc = EmbeddingService(
-            api_key="key", base_url="url", model="m", dimensions=1, batch_size=10
+            api_key="key", base_url="url", model="m", batch_size=10
         )
         result = svc.embed_batch(texts)
 
@@ -241,7 +239,7 @@ def test_embed_batch_multi_batch_total_count():
     n = 10
     texts = [f"t{i}" for i in range(n)]
 
-    def fake_create(input, model, dimensions=None):
+    def fake_create(input, model):
         data = [_make_embedding_item(j, [float(j)]) for j in range(len(input))]
         resp = MagicMock()
         resp.data = data
@@ -253,7 +251,7 @@ def test_embed_batch_multi_batch_total_count():
         mock_openai.return_value = client
 
         svc = EmbeddingService(
-            api_key="key", base_url="url", model="m", dimensions=1, batch_size=3
+            api_key="key", base_url="url", model="m", batch_size=3
         )
         result = svc.embed_batch(texts)
 
