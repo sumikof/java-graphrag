@@ -243,3 +243,71 @@ AnalysisStore.get_section = get_section
 AnalysisStore.list_sections = list_sections
 AnalysisStore.insert_evidence = insert_evidence
 AnalysisStore.list_evidence = list_evidence
+
+
+def upsert_source_cache(self, file_path: str, *, sha256: str,
+                        summary_md: str | None, last_read_at: str) -> None:
+    with self._conn:
+        self._conn.execute(
+            """INSERT INTO source_cache (file_path, sha256, summary_md, last_read_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(file_path) DO UPDATE SET
+                sha256=excluded.sha256,
+                summary_md=excluded.summary_md,
+                last_read_at=excluded.last_read_at
+            """,
+            (file_path, sha256, summary_md, last_read_at),
+        )
+
+
+def get_source_cache(self, file_path: str):
+    row = self._conn.execute(
+        "SELECT * FROM source_cache WHERE file_path = ?", (file_path,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def insert_llm_call(self, *, call_id, section_id, prompt_hash, prompt_excerpt,
+                    response_excerpt, tokens_in, tokens_out, cost, ts) -> None:
+    with self._conn:
+        self._conn.execute(
+            """INSERT INTO llm_call
+            (id, section_id, prompt_hash, prompt_excerpt, response_excerpt,
+             tokens_in, tokens_out, cost, ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (call_id, section_id, prompt_hash, prompt_excerpt, response_excerpt,
+             tokens_in, tokens_out, cost, ts),
+        )
+
+
+def list_llm_calls(self, section_id: str):
+    rows = self._conn.execute(
+        "SELECT * FROM llm_call WHERE section_id = ? ORDER BY ts", (section_id,)
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def insert_report(self, *, report_id, run_id, level: Level, target_kind: TargetKind,
+                  target_id, path, generated_at) -> None:
+    with self._conn:
+        self._conn.execute(
+            """INSERT INTO report
+            (id, run_id, level, target_kind, target_id, path, generated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (report_id, run_id, level.value, target_kind.value, target_id, path, generated_at),
+        )
+
+
+def list_reports(self, run_id: str):
+    rows = self._conn.execute(
+        "SELECT * FROM report WHERE run_id = ? ORDER BY level, target_id", (run_id,)
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+AnalysisStore.upsert_source_cache = upsert_source_cache
+AnalysisStore.get_source_cache = get_source_cache
+AnalysisStore.insert_llm_call = insert_llm_call
+AnalysisStore.list_llm_calls = list_llm_calls
+AnalysisStore.insert_report = insert_report
+AnalysisStore.list_reports = list_reports

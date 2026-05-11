@@ -172,3 +172,39 @@ def test_insert_and_list_evidence(store):
     items = store.list_evidence("s1")
     assert len(items) == 1
     assert items[0].source_type == "neo4j"
+
+
+def test_source_cache_upsert(store):
+    store.upsert_source_cache("src/Foo.java", sha256="abc123",
+                              summary_md="public class Foo", last_read_at="2026-05-11T00:00:00")
+    row = store.get_source_cache("src/Foo.java")
+    assert row["sha256"] == "abc123"
+    store.upsert_source_cache("src/Foo.java", sha256="def456",
+                              summary_md=None, last_read_at="2026-05-11T00:01:00")
+    assert store.get_source_cache("src/Foo.java")["sha256"] == "def456"
+
+
+def test_llm_call_log(store):
+    _seed_run(store, "r_llm")
+    store.upsert_section(Section(
+        "s_llm", "r_llm", Level.L4, TargetKind.ENTRYPOINT, "ep1",
+        "L4-04-call-sequence", SectionStatus.DONE, "md", "sum", "gpt-4o",
+        100, 200, None, "2026-05-11T00:00:00", "2026-05-11T00:00:00",
+    ))
+    store.insert_llm_call(
+        call_id="lc1", section_id="s_llm", prompt_hash="ph",
+        prompt_excerpt="pe", response_excerpt="re",
+        tokens_in=100, tokens_out=200, cost=0.01, ts="2026-05-11T00:00:00",
+    )
+    rows = store.list_llm_calls("s_llm")
+    assert rows[0]["prompt_hash"] == "ph"
+
+
+def test_report_record(store):
+    _seed_run(store, "r_rep")
+    store.insert_report(report_id="rep1", run_id="r_rep", level=Level.L1,
+                        target_kind=TargetKind.SYSTEM, target_id="SYSTEM",
+                        path="reports/r_rep/L1-system-overview.md",
+                        generated_at="2026-05-11T00:00:00")
+    rows = store.list_reports("r_rep")
+    assert rows[0]["path"] == "reports/r_rep/L1-system-overview.md"
