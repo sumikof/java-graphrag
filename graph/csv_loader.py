@@ -152,18 +152,20 @@ class CsvLoader:
             for row in reader:
                 batch.append(dict(row))
                 if len(batch) >= self._batch_size:
-                    self._flush(cypher, batch, label, report)
-                    total += len(batch)
+                    if self._flush(cypher, batch, label, report):
+                        total += len(batch)
                     batch = []
             if batch:
-                self._flush(cypher, batch, label, report)
-                total += len(batch)
+                if self._flush(cypher, batch, label, report):
+                    total += len(batch)
         logger.info("Loaded %s rows for %s", total, label)
         return total
 
-    def _flush(self, cypher: str, batch: list[dict], label: str, report: LoadReport) -> None:
+    def _flush(self, cypher: str, batch: list[dict], label: str, report: LoadReport) -> bool:
         try:
             self._client.run_write_auto_commit(cypher, {"rows": batch})
+            return True
         except Exception as exc:  # noqa: BLE001
             logger.exception("Batch flush failed for %s", label)
             report.failed_batches.append(f"{label}: {exc}")
+            return False

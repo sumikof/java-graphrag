@@ -210,3 +210,26 @@ def test_missing_manifest_raises(tmp_path: Path):
     loader = CsvLoader(client, batch_size=1000)
     with pytest.raises(FileNotFoundError):
         loader.load_all(tmp_path)
+
+
+def test_failed_batch_excluded_from_load_count(tmp_path: Path):
+    """When a batch fails, it must NOT count toward LoadReport.nodes_loaded."""
+    _make_manifest(tmp_path)
+    client = MagicMock()
+    # Fail every node-batch (Class CSV has 3 rows, batch_size=2 → 2 batches),
+    # succeed for edges
+    def fail_for_class(cypher, params):
+        if "MERGE (n:Class" in cypher:
+            raise RuntimeError("simulated class failure")
+
+    client.run_write_auto_commit.side_effect = fail_for_class
+    loader = CsvLoader(client, batch_size=2)
+    report = loader.load_all(tmp_path)
+
+    # All Class batches failed; report should reflect 0 nodes loaded for Class.
+    assert report.nodes_loaded == {"Class": 0}
+    # Edges succeeded
+    assert report.edges_loaded == {"DECLARES": 2}
+    # Two batches failed (3 rows / batch_size=2 → 2 batches)
+    assert len(report.failed_batches) == 2
+    assert all("Class" in entry for entry in report.failed_batches)
