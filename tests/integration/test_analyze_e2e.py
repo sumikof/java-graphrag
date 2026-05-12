@@ -73,11 +73,11 @@ def test_e2e_init_run_record_report(tmp_path, fake_views):
 
     assert readme.exists()
     assert (out_root / run_id / "L1-system-overview.md").exists()
-    # Domain folder
-    l2 = (out_root / run_id / "L2-order" / "README.md")
+    # Domain folder — name is now the full package prefix.
+    l2 = (out_root / run_id / "L2-com_example_order" / "README.md")
     assert l2.exists()
     # Feature folder for one of the classes (OrderController or OrderService).
-    feature_dirs = list((out_root / run_id / "L2-order").glob("L3-*"))
+    feature_dirs = list((out_root / run_id / "L2-com_example_order").glob("L3-*"))
     assert feature_dirs
     # An entrypoint file inside one feature dir.
     ep_files = list((out_root / run_id).rglob("L4-create_String.md"))

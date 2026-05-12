@@ -78,11 +78,11 @@ class Prescan:
         packages = self._views.list_packages()
         domain_by_prefix: dict[str, str] = {}
         for pkg in packages:
-            name, prefix = _domain_from_package(pkg["package"], self._depth)
+            _, prefix = _domain_from_package(pkg["package"], self._depth)
             if prefix in domain_by_prefix:
                 continue
             d_id = _new_id("d")
-            self._store.insert_domain(Domain(d_id, run_id, name, prefix))
+            self._store.insert_domain(Domain(d_id, run_id, prefix, prefix))
             domain_by_prefix[prefix] = d_id
 
         # Features: one per class for now (Phase 2 may regroup by suffix patterns).
