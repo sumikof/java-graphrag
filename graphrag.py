@@ -211,7 +211,7 @@ def cmd_query(args: argparse.Namespace) -> None:
     from graph.neo4j_client import Neo4jClient
     from query_engine.graph_traversal import GraphTraversal
     from query_engine.llm_reporter import LLMReporter
-    from query_engine.semantic_search import SemanticSearch
+    from query_engine.semantic_search import MissingEmbeddingsError, SemanticSearch
 
     s = get_settings()
     embedding_service = EmbeddingService(
@@ -281,6 +281,9 @@ def cmd_query(args: argparse.Namespace) -> None:
                     tables=tables,
                 )
 
+    except MissingEmbeddingsError as me:
+        print(f"エラー: {me}", file=sys.stderr)
+        sys.exit(3)
     except Exception as e:
         print(f"エラー: {e}", file=sys.stderr)
         sys.exit(1)

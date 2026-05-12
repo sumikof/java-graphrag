@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, call
 
 import pytest
 
-from query_engine.semantic_search import SearchResult, SemanticSearch
+from query_engine.semantic_search import MissingEmbeddingsError, SearchResult, SemanticSearch
 
 
 @pytest.fixture
@@ -33,14 +33,15 @@ def test_search_calls_embed_text(searcher, mock_embedder, mock_client):
 def test_search_queries_all_default_types(searcher, mock_client, mock_embedder):
     mock_client.run_query.return_value = []
     searcher.search("test query")
-    # Should have called run_query for each of the 6 default types
-    assert mock_client.run_query.call_count == 6
+    # 6 coverage checks + 6 vector searches = 12 total run_query calls
+    assert mock_client.run_query.call_count == 12
 
 
 def test_search_queries_only_specified_node_types(searcher, mock_client, mock_embedder):
     mock_client.run_query.return_value = []
     searcher.search("test query", node_types=["Method", "Document"])
-    assert mock_client.run_query.call_count == 2
+    # 2 coverage checks + 2 vector searches = 4 total run_query calls
+    assert mock_client.run_query.call_count == 4
 
 
 def test_search_uses_correct_index_for_method(searcher, mock_client, mock_embedder):
@@ -71,8 +72,9 @@ def test_search_passes_top_k_and_embedding(searcher, mock_client, mock_embedder)
 
 
 def test_search_returns_search_result_list(searcher, mock_client, mock_embedder):
-    mock_client.run_query.return_value = [
-        {"node_id": "m1", "score": 0.9, "node_type": "Method", "props": {"name": "pay"}},
+    mock_client.run_query.side_effect = [
+        [{"total": 1, "missing": 0}],  # coverage check
+        [{"node_id": "m1", "score": 0.9, "node_type": "Method", "props": {"name": "pay"}}],
     ]
     results = searcher.search("test", node_types=["Method"])
     assert len(results) == 1
@@ -83,7 +85,9 @@ def test_search_returns_search_result_list(searcher, mock_client, mock_embedder)
 
 
 def test_search_results_sorted_by_score_descending(searcher, mock_client, mock_embedder):
-    def side_effect(query, params):
+    def side_effect(query, params=None):
+        if "count(n)" in query:  # coverage check query
+            return [{"total": 1, "missing": 0}]
         if "vector_method_embedding" in query:
             return [
                 {"node_id": "m1", "score": 0.5, "node_type": "Method", "props": {}},
@@ -101,13 +105,16 @@ def test_search_results_sorted_by_score_descending(searcher, mock_client, mock_e
 
 
 def test_search_result_properties_populated(searcher, mock_client, mock_embedder):
-    mock_client.run_query.return_value = [
-        {
-            "node_id": "c1",
-            "score": 0.8,
-            "node_type": "Class",
-            "props": {"name": "PaymentService", "file": "PaymentService.java"},
-        }
+    mock_client.run_query.side_effect = [
+        [{"total": 1, "missing": 0}],  # coverage check
+        [
+            {
+                "node_id": "c1",
+                "score": 0.8,
+                "node_type": "Class",
+                "props": {"name": "PaymentService", "file": "PaymentService.java"},
+            }
+        ],
     ]
     results = searcher.search("test", node_types=["Class"])
     assert results[0].properties["name"] == "PaymentService"
@@ -131,6 +138,51 @@ def test_search_uses_correct_index_for_table(searcher, mock_client, mock_embedde
     call_args = mock_client.run_query.call_args
     cypher = call_args[0][0]
     assert "vector_table_embedding" in cypher
+
+
+def test_search_raises_missing_embeddings_error_when_no_node_has_embedding():
+    client = MagicMock()
+    # coverage query: every node lacks embedding
+    client.run_query.return_value = [{"total": 10, "missing": 10}]
+    embedder = MagicMock()
+    embedder.embed_text.return_value = [0.1] * 4
+
+    searcher = SemanticSearch(client, embedder)
+    with pytest.raises(MissingEmbeddingsError) as exc:
+        searcher.search("query", node_types=["Method"])
+    assert "Method" in str(exc.value)
+    assert "embed" in str(exc.value)
+
+
+def test_search_proceeds_when_some_embeddings_exist():
+    """Partial coverage is fine; only fully-empty triggers the error."""
+    client = MagicMock()
+    # First call: coverage check (10/2 missing). Subsequent: vector search returns [].
+    client.run_query.side_effect = [
+        [{"total": 10, "missing": 2}],  # coverage
+        [],  # actual vector search
+    ]
+    embedder = MagicMock()
+    embedder.embed_text.return_value = [0.1] * 4
+
+    searcher = SemanticSearch(client, embedder)
+    results = searcher.search("query", node_types=["Method"])
+    assert results == []
+
+
+def test_search_skips_coverage_check_when_no_types_have_data():
+    """If a label has zero nodes, do not raise — nothing to embed."""
+    client = MagicMock()
+    client.run_query.side_effect = [
+        [{"total": 0, "missing": 0}],  # coverage
+        [],
+    ]
+    embedder = MagicMock()
+    embedder.embed_text.return_value = [0.1] * 4
+    searcher = SemanticSearch(client, embedder)
+    # Should not raise even though missing == total == 0
+    results = searcher.search("query", node_types=["Method"])
+    assert results == []
 
 
 class TestFindSimilarNodes:
