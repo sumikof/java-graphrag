@@ -6,12 +6,16 @@
 
 サブコマンド:
     setup   Neo4j グラフスキーマ（インデックス・制約）を初期化する
-    ingest  Javaソース・DDL・ドキュメントをグラフに取り込む
+    ingest  Javaソース・DDL・ドキュメントを解析して CSV に出力する
+    load    ingest が出力した CSV を Neo4j に投入する
+    embed   Neo4j 上の embedding 未設定ノードに Embedding を付与する
     query   自然言語で影響調査クエリを実行する
 
 各サブコマンドの詳細:
     python graphrag.py setup --help
     python graphrag.py ingest --help
+    python graphrag.py load --help
+    python graphrag.py embed --help
     python graphrag.py query --help
 """
 
@@ -48,29 +52,21 @@ def cmd_setup(args: argparse.Namespace) -> None:
 # ---------------------------------------------------------------------------
 
 def cmd_ingest(args: argparse.Namespace) -> None:
-    from config.settings import get_settings
-    from embedder.embedding_service import EmbeddingService
-    from graph.graph_builder import GraphBuilder
-    from graph.neo4j_client import Neo4jClient
     from pipeline.ingestion_pipeline import IngestionConfig, IngestionPipeline
+    from pipeline.entrypoints_file import load_entrypoints_file
 
     if not any([args.java_src, args.ddl_dir, args.doc_files, args.bytecode]):
         print("エラー: 取り込む対象を少なくとも1つ指定してください。", file=sys.stderr)
         print("  --java-src, --ddl-dir, --doc, --bytecode のいずれかを指定してください。")
         sys.exit(1)
 
-    # --entrypoint と --entrypoints-file を和集合化 (順序保持、dedupe)
-    from pipeline.entrypoints_file import load_entrypoints_file
-
     entrypoints: list[str] = list(args.entrypoints)
     if args.entrypoints_file:
         file_entries = load_entrypoints_file(args.entrypoints_file)
         for cls in file_entries:
             if not _CLASS_NAME_RE.match(cls):
-                print(
-                    f"エラー: エントリーポイントファイル内の不正なクラス名: {cls!r}",
-                    file=sys.stderr,
-                )
+                print(f"エラー: エントリーポイントファイル内の不正なクラス名: {cls!r}",
+                      file=sys.stderr)
                 sys.exit(1)
         entrypoints.extend(file_entries)
 
@@ -81,8 +77,8 @@ def cmd_ingest(args: argparse.Namespace) -> None:
             seen.add(cls)
             dedupe_entrypoints.append(cls)
 
-    s = get_settings()
     config = IngestionConfig(
+        out_dir=args.out,
         java_source_dir=args.java_src,
         ddl_dir=args.ddl_dir,
         document_paths=args.doc_files,
@@ -94,7 +90,7 @@ def cmd_ingest(args: argparse.Namespace) -> None:
         cg_algorithm=args.cg_algorithm,
     )
 
-    print("取り込みパイプラインを開始します...")
+    print("解析パイプラインを開始します...")
     if args.java_src:
         print(f"  Javaソース: {args.java_src}")
     if args.ddl_dir:
@@ -105,31 +101,91 @@ def cmd_ingest(args: argparse.Namespace) -> None:
         print(f"  バイトコード: {args.bytecode}")
     if dedupe_entrypoints:
         print(f"  エントリーポイント: {len(dedupe_entrypoints)} 件 ({args.cg_algorithm})")
+    print(f"  出力先: {args.out}")
     print()
 
-    embedding_service = EmbeddingService(
-        api_key=s.llm_api_key,
-        base_url=s.llm_base_url,
-        model=s.embedding_model,
-        batch_size=s.embedding_batch_size,
-    )
-
     try:
-        with Neo4jClient(s.neo4j_uri, s.neo4j_username, s.neo4j_password) as client:
-            builder = GraphBuilder(client)
-            pipeline = IngestionPipeline(builder, embedding_service, config)
-            summary = pipeline.run()
+        pipeline = IngestionPipeline(config)
+        summary = pipeline.run()
     except Exception as e:
         print(f"エラー: {e}", file=sys.stderr)
         sys.exit(1)
 
-    print("取り込み完了:")
+    print("解析完了:")
     print(f"  クラス     : {summary['classes']:>6}")
     print(f"  メソッド   : {summary['methods']:>6}")
     print(f"  テーブル   : {summary['tables']:>6}")
     print(f"  カラム     : {summary['columns']:>6}")
     print(f"  ドキュメント: {summary['documents']:>6}")
     print(f"  エッジ     : {summary['edges']:>6}")
+    print()
+    print(f"次のステップ: python graphrag.py load {args.out}")
+
+
+# ---------------------------------------------------------------------------
+# load サブコマンド
+# ---------------------------------------------------------------------------
+
+def cmd_load(args: argparse.Namespace) -> None:
+    from config.settings import get_settings
+    from graph.csv_loader import CsvLoader
+    from graph.neo4j_client import Neo4jClient
+
+    s = get_settings()
+    print(f"Neo4j に投入中: {args.export_dir}")
+    try:
+        with Neo4jClient(s.neo4j_uri, s.neo4j_username, s.neo4j_password) as client:
+            loader = CsvLoader(client, batch_size=args.batch_size)
+            report = loader.load_all(Path(args.export_dir))
+    except Exception as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    print("ロード完了:")
+    for label, n in report.nodes_loaded.items():
+        print(f"  {label:<10}: {n:>6}")
+    for rtype, n in report.edges_loaded.items():
+        print(f"  [{rtype}]   : {n:>6}")
+    if report.failed_batches:
+        print(f"失敗バッチ: {len(report.failed_batches)} 件", file=sys.stderr)
+        for b in report.failed_batches[:5]:
+            print(f"  - {b}", file=sys.stderr)
+        sys.exit(2)
+
+
+# ---------------------------------------------------------------------------
+# embed サブコマンド
+# ---------------------------------------------------------------------------
+
+def cmd_embed(args: argparse.Namespace) -> None:
+    from config.settings import get_settings
+    from embedder.embedding_service import EmbeddingService
+    from graph.neo4j_client import Neo4jClient
+    from pipeline.embed_pipeline import EmbedConfig, EmbedPipeline
+
+    s = get_settings()
+    embedder = EmbeddingService(
+        api_key=s.llm_api_key, base_url=s.llm_base_url,
+        model=s.embedding_model, batch_size=s.embedding_batch_size,
+    )
+    config = EmbedConfig(types=args.types, reembed=args.reembed)
+
+    try:
+        with Neo4jClient(s.neo4j_uri, s.neo4j_username, s.neo4j_password) as client:
+            pipeline = EmbedPipeline(client, embedder, config)
+            report = pipeline.run()
+    except Exception as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    print("Embedding 完了:")
+    for label, n in report.embedded.items():
+        print(f"  {label:<10}: {n:>6}")
+    if any(report.failed.values()):
+        print("失敗:", file=sys.stderr)
+        for label, n in report.failed.items():
+            print(f"  {label}: {n}", file=sys.stderr)
+        sys.exit(2)
 
 
 # ---------------------------------------------------------------------------
@@ -369,6 +425,8 @@ def build_parser() -> argparse.ArgumentParser:
   python graphrag.py ingest --java-src ./src/main/java \\
       --bytecode ./target/classes --soot-jar ./soot/CallGraphExporter.jar""",
     )
+    p_ingest.add_argument("--out", metavar="DIR", required=True,
+        help="解析結果の CSV 出力先ディレクトリ（必須）")
     p_ingest.add_argument("--java-src", metavar="DIR",
         help="Javaソースコードのルートディレクトリ（.javaファイルを再帰的に解析）")
     p_ingest.add_argument("--ddl-dir", metavar="DIR",
@@ -402,6 +460,30 @@ def build_parser() -> argparse.ArgumentParser:
         default="cha",
         help="Soot 呼び出しグラフ生成アルゴリズム (cha: 高速/軽量, spark: 精密/重)。デフォルト: cha",
     )
+
+    # --- load ---
+    p_load = subparsers.add_parser(
+        "load",
+        help="ingest が出力した CSV を Neo4j に投入する",
+        description="ingest --out で生成された CSV を Bolt 経由で Neo4j に投入します。",
+    )
+    p_load.add_argument("export_dir", metavar="DIR",
+        help="ingest --out で指定したディレクトリ")
+    p_load.add_argument("--batch-size", type=int, default=1000, metavar="N",
+        help="UNWIND バッチサイズ (デフォルト: 1000)")
+
+    # --- embed ---
+    p_embed = subparsers.add_parser(
+        "embed",
+        help="Neo4j 上の embedding 未設定ノードに Embedding を付与する",
+        description="Neo4j 上のノードのうち embedding が未設定のものを走査し、"
+                    "Embedding ベクトルを生成して書き戻します。",
+    )
+    p_embed.add_argument("--types", nargs="+", metavar="TYPE",
+        choices=["Class", "Method", "Variable", "Table", "Column", "Document"],
+        help="対象ノード種別（指定しない場合は全種別）")
+    p_embed.add_argument("--reembed", action="store_true",
+        help="既存の Embedding も再生成する（モデル変更時用）")
 
     # --- query ---
     p_query = subparsers.add_parser(
@@ -494,6 +576,7 @@ def main() -> None:
     args = parser.parse_args()
 
     dispatch = {"setup": cmd_setup, "ingest": cmd_ingest,
+                "load": cmd_load, "embed": cmd_embed,
                 "query": cmd_query, "analyze": cmd_analyze}
     dispatch[args.command](args)
 
