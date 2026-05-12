@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import json
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Iterable
@@ -136,17 +137,19 @@ class CsvExportWriter:
                 v = data.get(c)
                 if c in arr_cols:
                     row.append(_encode_array(v or []))
-                elif c in bool_cols:
-                    row.append("true" if bool(v) else "false")
                 elif v is None:
                     row.append("")
+                elif c in bool_cols:
+                    row.append("true" if v else "false")
                 else:
                     row.append(_escape_scalar(str(v)))
             of.writer.writerow(row)
             of.rows += 1
 
     def write_edges(self, rel_type: str, edges: Iterable[GraphEdge]) -> None:
-        cols = EDGE_SCHEMAS.get(rel_type, ["source_id", "target_id"])
+        if rel_type not in EDGE_SCHEMAS:
+            raise ValueError(f"Unknown edge type: {rel_type!r}")
+        cols = EDGE_SCHEMAS[rel_type]
         of = self._open_edge_file(rel_type, cols)
         for edge in edges:
             row: list[str] = []
@@ -192,38 +195,44 @@ class CsvExportWriter:
     def close(self) -> None:
         if self._closed:
             return
-        manifest: dict = {
-            "version": "1.0",
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "files": {},
-        }
-        for label, of in self._node_files.items():
-            of.file.close()
-            schema = NODE_SCHEMAS[label]
-            fname = f"nodes_{label.lower()}.csv"
-            manifest["files"][fname] = {
-                "kind": "node",
-                "label": label,
-                "columns": schema["columns"],
-                "array_columns": schema["array_columns"],
-                "integer_columns": schema["integer_columns"],
-                "boolean_columns": schema["boolean_columns"],
-                "rows": of.rows,
-            }
-        for rel_type, of in self._edge_files.items():
-            of.file.close()
-            fname = f"edges_{rel_type}.csv"
-            manifest["files"][fname] = {
-                "kind": "edge",
-                "type": rel_type,
-                "columns": EDGE_SCHEMAS.get(rel_type, ["source_id", "target_id"]),
-                "integer_columns": EDGE_INTEGER_COLUMNS.get(rel_type, []),
-                "rows": of.rows,
-            }
-        (self._out_dir / "manifest.json").write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        self._node_files.clear()
-        self._edge_files.clear()
         self._closed = True
+        try:
+            with ExitStack() as stack:
+                for of in self._node_files.values():
+                    stack.callback(of.file.close)
+                for of in self._edge_files.values():
+                    stack.callback(of.file.close)
+            # All file handles now closed cleanly; build manifest
+            manifest: dict = {
+                "version": "1.0",
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "files": {},
+            }
+            for label, of in self._node_files.items():
+                schema = NODE_SCHEMAS[label]
+                fname = f"nodes_{label.lower()}.csv"
+                manifest["files"][fname] = {
+                    "kind": "node",
+                    "label": label,
+                    "columns": schema["columns"],
+                    "array_columns": schema["array_columns"],
+                    "integer_columns": schema["integer_columns"],
+                    "boolean_columns": schema["boolean_columns"],
+                    "rows": of.rows,
+                }
+            for rel_type, of in self._edge_files.items():
+                fname = f"edges_{rel_type}.csv"
+                manifest["files"][fname] = {
+                    "kind": "edge",
+                    "type": rel_type,
+                    "columns": EDGE_SCHEMAS[rel_type],
+                    "integer_columns": EDGE_INTEGER_COLUMNS.get(rel_type, []),
+                    "rows": of.rows,
+                }
+            (self._out_dir / "manifest.json").write_text(
+                json.dumps(manifest, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        finally:
+            self._node_files.clear()
+            self._edge_files.clear()

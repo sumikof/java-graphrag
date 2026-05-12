@@ -198,3 +198,49 @@ def test_close_via_context_manager_idempotent(tmp_path: Path):
     w = CsvExportWriter(tmp_path)
     w.close()
     w.close()  # should not raise
+
+
+def test_write_edges_unknown_type_raises(tmp_path: Path):
+    with pytest.raises(ValueError, match="Unknown edge type"):
+        with CsvExportWriter(tmp_path) as w:
+            w.write_edges("NOT_A_REAL_REL", [
+                GraphEdge(source_id="a", target_id="b", type="NOT_A_REAL_REL"),
+            ])
+
+
+def test_close_under_file_close_failure_still_closes_remaining_handles(tmp_path: Path, monkeypatch):
+    """If one underlying file fails to close, the others must still close."""
+    writer = CsvExportWriter(tmp_path)
+    # Open two label files
+    writer.write_nodes("Class", [
+        ClassNode(id="a", name="A", qualified_name="a", type="class",
+                  file_path="A.java", package="p"),
+    ])
+    writer.write_edges("DECLARES", [
+        GraphEdge(source_id="a", target_id="a#m", type="DECLARES"),
+    ])
+
+    handles = [of.file for of in writer._node_files.values()] + \
+              [of.file for of in writer._edge_files.values()]
+    assert len(handles) == 2
+
+    # Make the first close raise; the second must still get closed.
+    real_close = handles[0].close
+    raises_once = {"done": False}
+
+    def boom():
+        if not raises_once["done"]:
+            raises_once["done"] = True
+            real_close()
+            raise OSError("simulated disk full")
+        real_close()
+    handles[0].close = boom
+
+    # close() may raise (ExitStack will surface it), but ALL files must end up closed.
+    try:
+        writer.close()
+    except OSError:
+        pass
+
+    for h in handles:
+        assert h.closed, f"handle {h} should be closed even after error"
