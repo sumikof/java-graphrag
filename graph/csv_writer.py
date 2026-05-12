@@ -81,6 +81,11 @@ def _escape_scalar(value: str) -> str:
     return value.replace("\r", "\\r").replace("\n", "\\n")
 
 
+# KNOWN LIMITATION: ';' inside element values is escaped to '\;', but the
+# Cypher decoder in CsvLoader splits on ';' BEFORE unescaping, so values
+# containing a literal ';' round-trip incorrectly. Rare in practice (Java
+# annotation strings or parameter type names rarely contain ';').
+# Tracked as future work.
 def _encode_array(values: Iterable[str]) -> str:
     out: list[str] = []
     for v in values:

@@ -33,7 +33,9 @@ def build_node_cypher(
         if col == "id":
             continue
         if col in array_columns:
-            # Decode ';' separated, unescape '\\;' back to ';'
+            # KNOWN LIMITATION: split happens before replace, so values
+            # containing a literal ';' round-trip incorrectly. See csv_writer
+            # _encode_array for details. Tracked as future work.
             set_parts.append(
                 f"n.{col} = [x IN split(row.{col}, ';') WHERE x <> '' | replace(x, '\\\\;', ';')]"
             )

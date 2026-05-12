@@ -15,6 +15,7 @@ def _make_client():
     c = MagicMock()
     c.run_query = MagicMock(return_value=[])
     c.run_write = MagicMock()
+    c.run_write_auto_commit = MagicMock()
     return c
 
 
@@ -61,9 +62,8 @@ def test_types_filter_only_processes_requested_labels():
 
 
 def test_reembed_clears_embedding_then_processes_all():
-    """reembed=True must first NULL out existing embedding for the label."""
+    """reembed=True must first clear existing embeddings for the label using IN TRANSACTIONS."""
     client = _make_client()
-    # First, the clear write; then a fetch with 1 row; then empty.
     client.run_query.side_effect = [
         [{"id": "a", "props": {"name": "A", "package": "p"}}], [],
     ]
@@ -73,10 +73,15 @@ def test_reembed_clears_embedding_then_processes_all():
     )
     pipeline.run()
 
-    # First write call should be the SET embedding = NULL
-    first_write_cypher = client.run_write.call_args_list[0].args[0]
-    assert "SET n.embedding = NULL" in first_write_cypher
-    assert "MATCH (n:Class)" in first_write_cypher
+    # The clear must use auto-commit (IN TRANSACTIONS) and target the right label
+    assert client.run_write_auto_commit.called
+    clear_cypher = client.run_write_auto_commit.call_args_list[0].args[0]
+    assert "MATCH (n:Class)" in clear_cypher
+    assert "SET n.embedding = NULL" in clear_cypher
+    assert "IN TRANSACTIONS" in clear_cypher
+    # The embed write-back still uses regular run_write
+    last_write_cypher = client.run_write.call_args_list[-1].args[0]
+    assert "SET n.embedding = item.vec" in last_write_cypher
 
 
 def test_fetch_filters_to_embedding_is_null_by_default():

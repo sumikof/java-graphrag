@@ -49,8 +49,11 @@ class EmbedPipeline:
     def _process_label(self, label: str, report: EmbedReport) -> None:
         if self._config.reembed:
             logger.info("reembed=True: clearing existing embeddings for %s", label)
-            self._client.run_write(
-                f"MATCH (n:{label}) SET n.embedding = NULL"
+            self._client.run_write_auto_commit(
+                f"MATCH (n:{label}) "
+                f"WHERE n.embedding IS NOT NULL "
+                f"CALL {{ WITH n SET n.embedding = NULL }} "
+                f"IN TRANSACTIONS OF 1000 ROWS"
             )
 
         builder = TEXT_BUILDERS[label]
