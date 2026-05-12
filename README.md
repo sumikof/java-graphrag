@@ -425,3 +425,26 @@ pytest tests/ -v
 cd javalib/call-graph-exporter
 mvn test
 ```
+
+---
+
+## 9. システム解析（analyze）
+
+リアーキト判断用の階層的解析レポートを生成します。Neo4j に取り込み済みの GraphRAG データを使って、システム全体・ドメイン・機能・エントリーポイントの 4 階層で観点ごとに解析を行い、Markdown レポートを出力します。
+
+```bash
+# 1. 解析 run を初期化（プリスキャン＋計画作成）
+PYTHONPATH=. .venv/bin/python3 graphrag.py analyze init [--scope-domain order]
+
+# 2. オーケストレータスキルを呼び出して進める
+#    → Claude Code: /skill system-analysis
+
+# 3. 個別観点の手動実行（デバッグ用）
+PYTHONPATH=. .venv/bin/python3 graphrag.py analyze run <run_id>     # 次の観点 JSON
+PYTHONPATH=. .venv/bin/python3 graphrag.py analyze status <run_id>
+
+# 4. レポート組立
+PYTHONPATH=. .venv/bin/python3 graphrag.py analyze report <run_id>
+```
+
+詳細設計は `docs/superpowers/specs/2026-05-11-system-analysis-skill-design.md` を参照。

@@ -814,3 +814,10 @@ MATCH (c:Class)-[:DECLARES]->(method)
 RETURN method, c, score
 ORDER BY score DESC
 ```
+
+---
+
+## システム解析（リアーキ支援）
+
+階層的解析レポートを段階的に生成するスキル群と解析基盤の設計は
+`docs/superpowers/specs/2026-05-11-system-analysis-skill-design.md` を参照。
