@@ -43,7 +43,7 @@ class IngestionPipeline:
     def __init__(self, config: IngestionConfig) -> None:
         self._config = config
 
-    def run(self) -> dict:
+    def run(self) -> dict[str, int]:
         cfg = self._config
         counts = {
             "classes": 0, "methods": 0, "variables": 0,

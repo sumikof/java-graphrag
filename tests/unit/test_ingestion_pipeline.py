@@ -161,6 +161,23 @@ def test_pipeline_writes_soot_calls_edges(tmp_path: Path):
     assert (tmp_path / "edges_CALLS.csv").exists()
 
 
+def test_pipeline_soot_error_skips_edge_writing(tmp_path: Path):
+    """When SootAnalyzer reports an error, no edge CSV is written."""
+    with patch("pipeline.ingestion_pipeline.SootAnalyzer") as SOOT:
+        SOOT.return_value.analyze.return_value = SootAnalysisResult(
+            edges=[GraphEdge(source_id="A", target_id="B", type="CALLS")],
+            error="Soot JAR not found",
+        )
+        cfg = IngestionConfig(
+            out_dir=str(tmp_path),
+            bytecode_classpath="/j",
+            soot_jar_path="/s.jar",
+        )
+        summary = IngestionPipeline(cfg).run()
+    assert summary["edges"] == 0
+    assert not (tmp_path / "edges_CALLS.csv").exists()
+
+
 def test_pipeline_records_zero_counts_when_nothing_configured(tmp_path: Path):
     cfg = IngestionConfig(out_dir=str(tmp_path))
     summary = IngestionPipeline(cfg).run()
