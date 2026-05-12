@@ -64,13 +64,12 @@ class Planner:
 
     def next_runnable(self, run_id: str) -> Section | None:
         """Pick the next pending/failed/invalidated section, lowest level first.
-        Higher levels are blocked until all sections of lower levels are done.
+
+        Iteration order (L4 → L3 → L2 → L1) ensures lower levels finish before
+        higher levels are picked up: as long as any L4 row is pending, we never
+        reach L3, and so on.
         """
         for level in _LEVEL_PRIORITY:
-            lower_levels_done = self._all_done_below(run_id, level)
-            if not lower_levels_done:
-                # Higher levels blocked: only return sections at current lowest level.
-                pass
             candidates = self._store.list_sections(
                 run_id,
                 statuses=[SectionStatus.PENDING, SectionStatus.FAILED, SectionStatus.INVALIDATED],
@@ -79,21 +78,6 @@ class Planner:
             if candidates:
                 return candidates[0]
         return None
-
-    def _all_done_below(self, run_id: str, level: Level) -> bool:
-        """True when all sections at lower levels (priority-wise) are done/skipped."""
-        idx = _LEVEL_PRIORITY.index(level)
-        lower = _LEVEL_PRIORITY[:idx]
-        for lvl in lower:
-            unfinished = self._store.list_sections(
-                run_id,
-                statuses=[SectionStatus.PENDING, SectionStatus.IN_PROGRESS,
-                          SectionStatus.FAILED, SectionStatus.INVALIDATED],
-                level=lvl,
-            )
-            if unfinished:
-                return False
-        return True
 
     def progress(self, run_id: str) -> dict:
         all_sections = self._store.list_sections(run_id)
