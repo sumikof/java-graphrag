@@ -1,11 +1,12 @@
-"""Unit tests for graphrag.py CLI argument parsing (ingest subcommand)."""
+"""CLI behavior tests for ingest / load / embed (3-stage flow)."""
 
 import argparse
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from graphrag import build_parser
+from graphrag import build_parser, cmd_embed, cmd_ingest, cmd_load
 
 
 @pytest.fixture
@@ -13,10 +14,61 @@ def parser() -> argparse.ArgumentParser:
     return build_parser()
 
 
+# ---- ingest ----
+
+def test_ingest_requires_out_dir(capsys):
+    parser = build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["ingest", "--java-src", "/x"])
+
+
+def test_ingest_requires_at_least_one_input(tmp_path, capsys):
+    parser = build_parser()
+    args = parser.parse_args(["ingest", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit):
+        cmd_ingest(args)
+    err = capsys.readouterr().err
+    assert "取り込む対象" in err
+
+
+def test_ingest_invokes_pipeline_with_out_dir(tmp_path):
+    parser = build_parser()
+    args = parser.parse_args([
+        "ingest", "--out", str(tmp_path), "--java-src", "/src",
+    ])
+    with patch("pipeline.ingestion_pipeline.IngestionPipeline") as Pipe:
+        Pipe.return_value.run.return_value = {
+            "classes": 1, "methods": 1, "variables": 0,
+            "tables": 0, "columns": 0, "documents": 0, "edges": 1,
+        }
+        cmd_ingest(args)
+    Pipe.assert_called_once()
+    config = Pipe.call_args.args[0]
+    assert config.out_dir == str(tmp_path)
+    assert config.java_source_dir == "/src"
+
+
+def test_ingest_no_neo4j_or_openai_clients_constructed(tmp_path):
+    """ingest must run without Neo4j or OpenAI credentials."""
+    parser = build_parser()
+    args = parser.parse_args(["ingest", "--out", str(tmp_path), "--java-src", "/src"])
+    with patch("pipeline.ingestion_pipeline.IngestionPipeline") as Pipe, \
+         patch("graph.neo4j_client.Neo4jClient") as NEO, \
+         patch("embedder.embedding_service.EmbeddingService") as EMB:
+        Pipe.return_value.run.return_value = {
+            "classes": 0, "methods": 0, "variables": 0,
+            "tables": 0, "columns": 0, "documents": 0, "edges": 0,
+        }
+        cmd_ingest(args)
+    NEO.assert_not_called()
+    EMB.assert_not_called()
+
+
 class TestIngestEntrypointOptions:
     def test_entrypoint_can_be_repeated(self, parser):
         args = parser.parse_args([
             "ingest",
+            "--out", "/tmp/out",
             "--bytecode", "/cp",
             "--soot-jar", "/jar",
             "--entrypoint", "com.example.A",
@@ -25,13 +77,14 @@ class TestIngestEntrypointOptions:
         assert args.entrypoints == ["com.example.A", "com.example.B"]
 
     def test_entrypoint_default_empty(self, parser):
-        args = parser.parse_args(["ingest", "--bytecode", "/cp", "--soot-jar", "/j"])
+        args = parser.parse_args(["ingest", "--out", "/tmp/out", "--bytecode", "/cp", "--soot-jar", "/j"])
         assert args.entrypoints == []
 
     def test_entrypoint_rejects_invalid_class_name(self, parser, capsys):
         with pytest.raises(SystemExit):
             parser.parse_args([
                 "ingest",
+                "--out", "/tmp/out",
                 "--bytecode", "/cp",
                 "--soot-jar", "/j",
                 "--entrypoint", "not a class",
@@ -42,6 +95,7 @@ class TestIngestEntrypointOptions:
     def test_entrypoint_accepts_inner_class(self, parser):
         args = parser.parse_args([
             "ingest",
+            "--out", "/tmp/out",
             "--bytecode", "/cp",
             "--soot-jar", "/j",
             "--entrypoint", "com.example.Outer$Inner",
@@ -53,6 +107,7 @@ class TestIngestEntrypointOptions:
         with pytest.raises(SystemExit):
             parser.parse_args([
                 "ingest",
+                "--out", "/tmp/out",
                 "--bytecode", "/cp",
                 "--soot-jar", "/j",
                 "--entrypoints-file", str(missing),
@@ -65,6 +120,7 @@ class TestIngestEntrypointOptions:
         f.write_text("com.example.A\n", encoding="utf-8")
         args = parser.parse_args([
             "ingest",
+            "--out", "/tmp/out",
             "--bytecode", "/cp",
             "--soot-jar", "/j",
             "--entrypoints-file", str(f),
@@ -74,12 +130,12 @@ class TestIngestEntrypointOptions:
 
 class TestCgAlgorithmOption:
     def test_default_is_cha(self, parser):
-        args = parser.parse_args(["ingest", "--bytecode", "/cp", "--soot-jar", "/j"])
+        args = parser.parse_args(["ingest", "--out", "/tmp/out", "--bytecode", "/cp", "--soot-jar", "/j"])
         assert args.cg_algorithm == "cha"
 
     def test_accepts_spark(self, parser):
         args = parser.parse_args([
-            "ingest", "--bytecode", "/cp", "--soot-jar", "/j",
+            "ingest", "--out", "/tmp/out", "--bytecode", "/cp", "--soot-jar", "/j",
             "--cg-algorithm", "spark",
         ])
         assert args.cg_algorithm == "spark"
@@ -87,7 +143,7 @@ class TestCgAlgorithmOption:
     def test_rejects_unknown_value(self, parser, capsys):
         with pytest.raises(SystemExit):
             parser.parse_args([
-                "ingest", "--bytecode", "/cp", "--soot-jar", "/j",
+                "ingest", "--out", "/tmp/out", "--bytecode", "/cp", "--soot-jar", "/j",
                 "--cg-algorithm", "bogus",
             ])
 
@@ -107,6 +163,7 @@ class TestEntrypointsUnion:
         )
         args = parser.parse_args([
             "ingest",
+            "--out", str(tmp_path / "out"),
             "--bytecode", "/cp",
             "--soot-jar", "/j",
             "--entrypoint", "com.example.X",
@@ -119,21 +176,32 @@ class TestEntrypointsUnion:
         class _FakeIngestionConfig:
             def __init__(self, **kwargs):
                 captured.update(kwargs)
+                self.out_dir = kwargs.get("out_dir")
+                self.java_source_dir = kwargs.get("java_source_dir")
 
-        # cmd_ingest の中で import されているシンボルを差し替え
+        captured_config = None
+
+        class _FakeIngestionPipeline:
+            def __init__(self, cfg):
+                nonlocal captured_config
+                captured_config = cfg
+
+            def run(self):
+                return {
+                    "classes": 0, "methods": 0, "variables": 0,
+                    "tables": 0, "columns": 0, "documents": 0, "edges": 0,
+                }
+
         monkeypatch.setattr(
             "pipeline.ingestion_pipeline.IngestionConfig",
             _FakeIngestionConfig,
         )
-        # IngestionPipeline 以降の処理は実行したくないので、早期脱出用の例外で止める
         monkeypatch.setattr(
-            "graphrag.Neo4jClient",
-            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("stop here")),
-            raising=False,
+            "pipeline.ingestion_pipeline.IngestionPipeline",
+            _FakeIngestionPipeline,
         )
 
-        with pytest.raises(SystemExit):
-            cmd_ingest(args)
+        cmd_ingest(args)
 
         assert captured["entrypoints"] == [
             "com.example.X",
@@ -153,6 +221,7 @@ class TestEntrypointsUnion:
 
         args = parser.parse_args([
             "ingest",
+            "--out", str(tmp_path / "out"),
             "--bytecode", "/cp",
             "--soot-jar", "/j",
             "--entrypoints-file", str(f),
@@ -163,6 +232,66 @@ class TestEntrypointsUnion:
         assert exc.value.code == 1
         err = capsys.readouterr().err
         assert "不正なクラス名" in err
+
+
+# ---- load ----
+
+def test_load_calls_csv_loader_with_export_dir(tmp_path):
+    parser = build_parser()
+    args = parser.parse_args(["load", str(tmp_path), "--batch-size", "500"])
+
+    fake_client = MagicMock()
+    with patch("graph.neo4j_client.Neo4jClient") as NEO, \
+         patch("graph.csv_loader.CsvLoader") as LOAD:
+        NEO.return_value.__enter__.return_value = fake_client
+        report = MagicMock()
+        report.nodes_loaded = {"Class": 5}
+        report.edges_loaded = {"DECLARES": 5}
+        report.failed_batches = []
+        LOAD.return_value.load_all.return_value = report
+        cmd_load(args)
+
+    LOAD.assert_called_once()
+    # Check batch_size whether passed as kwarg or positional
+    bs = LOAD.call_args.kwargs.get("batch_size")
+    if bs is None and len(LOAD.call_args.args) > 1:
+        bs = LOAD.call_args.args[1]
+    assert bs == 500
+    LOAD.return_value.load_all.assert_called_once()
+
+
+# ---- embed ----
+
+def test_embed_with_no_args_processes_all_types():
+    parser = build_parser()
+    args = parser.parse_args(["embed"])
+
+    with patch("pipeline.embed_pipeline.EmbedPipeline") as EMP, \
+         patch("graph.neo4j_client.Neo4jClient") as NEO, \
+         patch("embedder.embedding_service.EmbeddingService") as EMB:
+        EMP.return_value.run.return_value = MagicMock(
+            embedded={"Method": 10}, failed={},
+        )
+        cmd_embed(args)
+
+    cfg = EMP.call_args.args[2]
+    assert cfg.types is None
+    assert cfg.reembed is False
+
+
+def test_embed_with_types_and_reembed():
+    parser = build_parser()
+    args = parser.parse_args(["embed", "--types", "Method", "Column", "--reembed"])
+
+    with patch("pipeline.embed_pipeline.EmbedPipeline") as EMP, \
+         patch("graph.neo4j_client.Neo4jClient") as NEO, \
+         patch("embedder.embedding_service.EmbeddingService") as EMB:
+        EMP.return_value.run.return_value = MagicMock(embedded={}, failed={})
+        cmd_embed(args)
+
+    cfg = EMP.call_args.args[2]
+    assert cfg.types == ["Method", "Column"]
+    assert cfg.reembed is True
 
 
 class TestQueryTypes:

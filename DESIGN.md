@@ -440,6 +440,20 @@ ON MATCH SET m += $props, m.updated_at = datetime()
 [Step 4] メソッドノード → テーブル/カラムノード へ READS/WRITES エッジを生成
 ```
 
+### 4.4 CSV 中間形式と 3 段階運用
+
+詳細は `docs/superpowers/specs/2026-05-12-embedding-decoupling-design.md` を参照。
+
+```
+[ingest]  解析 → CSV (nodes_*.csv / edges_*.csv / manifest.json)
+[load]    CSV → Neo4j (UNWIND + CALL { ... } IN TRANSACTIONS OF N ROWS)
+[embed]   Neo4j 上の embedding IS NULL ノードを走査し、Embedding を付与
+```
+
+- `ingest` は Neo4j / OpenAI のいずれにも接続せず、解析結果を CSV に出力する
+- `load` は Bolt 経由でストリーミング投入し、Neo4j サーバ側のファイルシステムアクセスを必要としない（リモート Neo4j 対応）
+- `embed` は構造投入とは独立に運用でき、コスト管理・再実行が容易
+
 ---
 
 ## 5. GraphRAG クエリエンジン設計

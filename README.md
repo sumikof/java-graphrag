@@ -141,147 +141,61 @@ Neo4j に接続中: bolt://localhost:7687
 
 ---
 
-### 8.4 データの取り込み
+### 8.4 データの取り込み（3段階）
 
-`graphrag.py ingest` でJavaソースコード・DDL・ドキュメントを解析してグラフに取り込みます。
+`ingest` → `load` → `embed` の3段階で取り込みます。
+
+#### Step 1: 解析と CSV 出力（Neo4j・OpenAI 不要）
 
 ```bash
-# Javaソースのみ
-python graphrag.py ingest --java-src ./src/main/java
-
-# DDLも一緒に取り込む
-python graphrag.py ingest --java-src ./src/main/java --ddl-dir ./db/ddl
-
-# ドキュメントも含めて全量取り込み
-python graphrag.py ingest \
+python graphrag.py ingest --out ./build/ingest-$(date +%Y%m%d) \
     --java-src ./src/main/java \
     --ddl-dir ./db/ddl \
     --doc docs/requirements.md \
     --doc docs/design.md \
-    --schema MYAPP
-
-# Soot（バイトコード解析）も使用する場合
-python graphrag.py ingest \
-    --java-src ./src/main/java \
-    --bytecode ./target/classes \
-    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar
-
-# エントリーポイント指定で高速解析
-python graphrag.py ingest \
-    --java-src ./src/main/java \
-    --bytecode ./target/classes \
-    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar \
-    --entrypoint com.example.batch.BatchAMain \
-    --entrypoint com.example.api.LoginController
-
-# 大量のエントリーポイントはファイルで指定
-python graphrag.py ingest \
-    --java-src ./src/main/java \
+    --schema MYAPP \
     --bytecode ./target/classes \
     --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar \
     --entrypoints-file ./entrypoints.txt
-
-# より精密な解析が必要な場合 (SPARK、メモリ消費大)
-python graphrag.py ingest \
-    --java-src ./src/main/java \
-    --bytecode ./target/classes \
-    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar \
-    --entrypoint com.example.batch.BatchAMain \
-    --cg-algorithm spark
 ```
 
-```
-取り込みパイプラインを開始します...
-  Javaソース: ./src/main/java
-  DDLディレクトリ: ./db/ddl
+出力例:
 
-取り込み完了:
+```
+解析完了:
   クラス     :    312
   メソッド   :   1840
   テーブル   :     45
   カラム     :    380
   ドキュメント:     92
   エッジ     :   4210
+
+次のステップ: python graphrag.py load ./build/ingest-2026-05-12
 ```
 
-オプション一覧は `python graphrag.py ingest --help` で確認できます。
-
-**取り込まれるデータ:**
-
-| オプション | 解析エンジン | グラフノード |
-|---|---|---|
-| `--java-src` | Tree-sitter | Class / Method / Variable |
-| `--ddl-dir` | sqlglot | Table / Column |
-| `--doc` | テキストチャンク化 | Document |
-| `--bytecode` + `--soot-jar` | Soot（任意） | CALLS エッジ |
-| `--entrypoint` / `--entrypoints-file` | Soot の起点指定（高速化） | CALLS エッジ |
-| `--cg-algorithm {cha,spark}` | Soot アルゴリズム選択 | CALLS エッジ |
-
-#### 大規模リポジトリ・複数エントリーポイントがある場合
-
-**`--java-src`（ソース解析）はエントリーポイント不要です。**  
-Tree-sitter は `--java-src` 配下の `.java` を再帰的に全スキャンするため、バッチ・API・共通ライブラリを区別せずすべてのクラス・メソッドをグラフに取り込みます。新たにファイルを配置する必要はなく、既存のリポジトリディレクトリをそのまま指定してください。
-
-```
-src/main/java/
-├── batch/
-│   ├── BatchAMain.java   ┐
-│   ├── BatchBMain.java   ├─ すべて解析対象（エントリーポイントの指定不要）
-│   └── common/           │
-│       └── BaseProcessor.java
-├── api/
-│   └── LoginController.java
-└── service/
-    └── UserService.java
-```
-
-**`--bytecode`（呼び出しグラフ）は全バイトコードをまとめて渡すと完全なグラフになります。**  
-Soot はバイトコードから呼び出し関係を解析するため、複数バッチや複数モジュールがある場合はすべてのバイトコードを同時に渡してください。バッチAとバッチBで共有される `UserService` への呼び出し経路が一度の取り込みで両方分析できます。
+#### Step 2: Neo4j に投入
 
 ```bash
-# 単一ディレクトリにビルド済みの場合
-python graphrag.py ingest --java-src ./src/main/java \
-    --bytecode ./target/classes \
-    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar
-
-# バッチごとに独立したJARがある場合（: 区切りで複数指定）
-python graphrag.py ingest --java-src ./src/main/java \
-    --bytecode "./target/batch-a.jar:./target/batch-b.jar:./target/common.jar" \
-    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar
+python graphrag.py load ./build/ingest-20260512
+# --batch-size 1000 (デフォルト)
 ```
 
-**Soot のエントリーポイント指定 (高速化):**
+ネットワーク上の Neo4j（Aura や別ホスト）にもそのまま動きます。CSV は Python 側で 1000 行ずつ読み、Bolt 経由で `UNWIND ... CALL { ... } IN TRANSACTIONS OF 1000 ROWS` で投入します。
 
-大規模プロジェクトでは、バッチや API コントローラのクラスを `--entrypoint`
-で明示することで解析時間を大幅に短縮できます。エントリーポイントを指定しない
-場合、Soot は classpath 上の全クラスを起点として扱うため非常に遅くなります。
+#### Step 3: Embedding を付与（任意）
 
 ```bash
-# エントリーポイントファイルの例
-cat > entrypoints.txt <<'EOF'
-com.example.batch.BatchAMain
-com.example.batch.BatchBMain
-com.example.api.LoginController
-com.example.api.UserController
-EOF
+# 全種別の embedding が未設定なノードを処理
+python graphrag.py embed
 
-python graphrag.py ingest --java-src ./src/main/java \
-    --bytecode ./target/classes \
-    --soot-jar ./javalib/call-graph-exporter/target/call-graph-exporter.jar \
-    --entrypoints-file ./entrypoints.txt
+# 種別を絞る (コスト管理用)
+python graphrag.py embed --types Method Column
+
+# モデル変更後に全件再生成
+python graphrag.py embed --reembed
 ```
 
-**エントリーポイント選択規則:**
-- 指定クラスに `public static void main(String[])` があればそれを起点とします (バッチ向け)
-- 無ければクラス内の全 `public` メソッドを起点とします (API コントローラ向け)
-- バッチと API コントローラが混在していても、クラスを指定するだけで自動判別されます
-- 見つからないクラスは警告ログを出してスキップされます
-
-**SPARK モードの注意:**
-
-`--cg-algorithm spark` は points-to 解析ベースでより精密な結果が得られますが、
-メモリ消費が大きくなります。大規模プロジェクトでは JVM のヒープサイズを
-`JAVA_TOOL_OPTIONS="-Xmx8g"` 等で増やしてから実行してください。
+`embed` を実行しないと `query`（ベクトル検索）は使えませんが、Neo4j Browser での構造クエリ（Cypher）は問題なく動きます。
 
 ---
 
@@ -425,6 +339,27 @@ pytest tests/ -v
 cd javalib/call-graph-exporter
 mvn test
 ```
+
+---
+
+### 8.9 旧 `ingest` からの移行
+
+| 旧 (1コマンド) | 新 (3段階) |
+|---|---|
+| `python graphrag.py ingest --java-src ./src --ddl-dir ./db` | `python graphrag.py ingest --out ./build/out --java-src ./src --ddl-dir ./db`<br>`python graphrag.py load ./build/out`<br>`python graphrag.py embed` |
+
+旧バージョンでは `ingest` コマンド一度で Neo4j への投入まで完了していました。新バージョンでは以下の3段階に分離されています：
+
+1. **ingest:** 解析エンジン（Tree-sitter / Soot / sqlglot）を実行し、結果を CSV に出力します。Neo4j・OpenAI API への接続不要。
+2. **load:** CSV ファイルを読み込み、Neo4j に投入します。ネットワーク上の Neo4j（Aura など）にも対応。
+3. **embed:** Neo4j 上のノードに Embedding を付与します。オプション。
+
+**メリット:**
+
+- **オフライン解析:** `ingest` をオフライン環境で実行可能
+- **リモート Neo4j:** `load` でネットワーク経由の Neo4j を指定可能
+- **コスト管理:** `embed` を選別実行し、Embedding 生成費を抑制可能
+- **再実行:** CSV が保存されるため、モデル変更時に `embed` のみ再実行可能
 
 ---
 

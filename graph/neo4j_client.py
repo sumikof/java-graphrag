@@ -47,3 +47,15 @@ class Neo4jClient:
         parameters = parameters or {}
         with self._driver.session() as session:
             session.execute_write(lambda tx: tx.run(query, parameters))
+
+    def run_write_auto_commit(self, query: str, parameters: dict | None = None) -> None:
+        """Execute a write query in implicit (auto-commit) transaction mode.
+
+        Required for ``CALL { ... } IN TRANSACTIONS`` queries which cannot run
+        inside an explicit transaction. The result is fully consumed so that
+        Neo4j commits before the session closes.
+        """
+        parameters = parameters or {}
+        with self._driver.session() as session:
+            result = session.run(query, parameters)
+            result.consume()
