@@ -264,6 +264,50 @@ def cmd_query(args: argparse.Namespace) -> None:
 
 
 # ---------------------------------------------------------------------------
+# analyze サブコマンド
+# ---------------------------------------------------------------------------
+
+def cmd_analyze(args: argparse.Namespace) -> None:
+    from pathlib import Path
+    from analysis import cli as analyze_cli
+
+    db_dir = Path(args.db_dir)
+    tpl = Path(args.template)
+
+    if args.analyze_sub == "init":
+        scope = {"domains": args.scope_domain} if args.scope_domain else {}
+        run_id = analyze_cli.cmd_init(db_dir=db_dir, template_path=tpl, scope=scope)
+        print(run_id)
+    elif args.analyze_sub == "status":
+        analyze_cli.cmd_status(db_dir=db_dir, run_id=args.run_id)
+    elif args.analyze_sub == "run":
+        # Phase 1: orchestrator skill consumes dump-next-context;
+        # this CLI path simply prints the next context payload.
+        analyze_cli.cmd_dump_next_context(db_dir=db_dir, run_id=args.run_id, template_path=tpl)
+    elif args.analyze_sub == "record":
+        import json as _json
+        payload = _json.loads(Path(args.payload).read_text(encoding="utf-8"))
+        analyze_cli.cmd_record_section(
+            db_dir=db_dir, run_id=args.run_id,
+            section_id=payload["section_id"],
+            content_md=payload["content_md"],
+            summary_md=payload["summary_md"],
+            evidences=payload.get("evidences", []),
+            model=payload.get("model"),
+            tokens_in=payload.get("tokens_in"),
+            tokens_out=payload.get("tokens_out"),
+        )
+    elif args.analyze_sub == "report":
+        path = analyze_cli.cmd_report(
+            db_dir=db_dir, run_id=args.run_id, template_path=tpl,
+            out_root=Path(args.out_root),
+        )
+        print(path)
+    else:
+        raise SystemExit(f"Unknown analyze subcommand: {args.analyze_sub}")
+
+
+# ---------------------------------------------------------------------------
 # バリデータ
 # ---------------------------------------------------------------------------
 
@@ -393,6 +437,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_query.add_argument("--json", action="store_true", dest="output_json",
         help="結果をJSON形式で出力する")
 
+    # --- analyze ---
+    p_an = subparsers.add_parser(
+        "analyze",
+        help="システム解析レポートを生成する",
+        description="システム解析（プリスキャン・観点解析・レポート組立）を実行します。",
+    )
+    p_an.add_argument("--db-dir", default=".graphrag/analysis",
+                      help="SQLiteファイルの出力先ディレクトリ (デフォルト: .graphrag/analysis)")
+    p_an.add_argument("--template", default="config/report-template.yml",
+                      help="レポートテンプレートYAMLのパス")
+
+    an_sub = p_an.add_subparsers(dest="analyze_sub", metavar="サブコマンド")
+    an_sub.required = True
+
+    p_init = an_sub.add_parser("init", help="解析runを初期化（プリスキャン＋計画作成）")
+    p_init.add_argument("--scope-domain", nargs="*", default=None,
+                        help="解析対象のドメインを限定（複数指定可）")
+
+    p_run = an_sub.add_parser("run", help="次の未完了観点のコンテキストを出力する")
+    p_run.add_argument("run_id", help="analyze init で発行された run_id")
+
+    p_stat = an_sub.add_parser("status", help="解析の進捗を表示する")
+    p_stat.add_argument("run_id")
+
+    p_rec = an_sub.add_parser(
+        "record",
+        help="観点解析結果を JSON ペイロードから登録する（オーケストレータ用）",
+    )
+    p_rec.add_argument("run_id")
+    p_rec.add_argument("--payload", required=True,
+                       help="section_id/content_md/summary_md/evidences を含む JSON ファイル")
+
+    p_rep = an_sub.add_parser("report", help="レポートMarkdownを組み立てる")
+    p_rep.add_argument("run_id")
+    p_rep.add_argument("--out-root", default="reports",
+                       help="レポート出力ディレクトリ (デフォルト: reports)")
+
     return parser
 
 
@@ -412,7 +493,8 @@ def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
 
-    dispatch = {"setup": cmd_setup, "ingest": cmd_ingest, "query": cmd_query}
+    dispatch = {"setup": cmd_setup, "ingest": cmd_ingest,
+                "query": cmd_query, "analyze": cmd_analyze}
     dispatch[args.command](args)
 
 

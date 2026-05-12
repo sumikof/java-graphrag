@@ -347,3 +347,21 @@ class TestQuerySimilarTo:
         assert exc.value.code == 1
         err = capsys.readouterr().err
         assert "Node not found" in err or "MISSING" in err
+
+
+def test_build_parser_has_analyze_init():
+    import graphrag as g
+    parser = g.build_parser()
+    args = parser.parse_args(["analyze", "init"])
+    assert args.command == "analyze"
+    assert args.analyze_sub == "init"
+
+
+def test_build_parser_has_analyze_run_status_report():
+    import graphrag as g
+    parser = g.build_parser()
+    for sub in ("run", "status", "report"):
+        args = parser.parse_args(["analyze", sub, "run_abc123"])
+        assert args.command == "analyze"
+        assert args.analyze_sub == sub
+        assert args.run_id == "run_abc123"
