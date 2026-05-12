@@ -154,7 +154,7 @@ class CsvLoader:
 **投入 Cypher テンプレート（ノード例）**:
 
 ```cypher
-:auto UNWIND $rows AS row
+UNWIND $rows AS row
 CALL {
   WITH row
   MERGE (n:Method {id: row.id})
@@ -170,7 +170,8 @@ CALL {
 ```
 
 - Python 側で CSV を `batch_size` 行ずつ読み、`$rows` パラメータとして Bolt 送信
-- Neo4j 側で `CALL { ... } IN TRANSACTIONS OF N ROWS` がトランザクションを更に分割
+- Neo4j 側で `CALL { ... } IN TRANSACTIONS OF N ROWS` がトランザクションを更に分割（クライアントが大きめのバッチを送っても Neo4j 側で安全にコミット分割される）
+- **実行モード制約**: `CALL { ... } IN TRANSACTIONS` は **implicit transaction（auto-commit）モードでのみ動作**する。現行 `Neo4jClient.run_write()` は `session.execute_write()` を使って **explicit transaction** を張るため、このままでは使えない。`Neo4jClient` に `run_write_auto_commit(query, params)` メソッドを追加し、`session.run()` を直接呼ぶ実装にする
 - `MERGE` 利用で冪等。失敗時は同じ CSV を再投入すれば続行可能
 
 **リモート Neo4j 対応**: 上記方式は **Neo4j サーバのファイルシステムアクセスを必要としない**。Neo4j Aura や別ホストの Neo4j でもそのまま動作する。
@@ -428,6 +429,7 @@ python graphrag.py embed --reembed
 
 ### Phase 1: CSV 中間形式の確立
 - `embedder/text_builder.py` を新設、既存テキスト生成ロジックを移管
+- `Neo4jClient` に `run_write_auto_commit()` を追加（`IN TRANSACTIONS` 対応）
 - `graph/csv_writer.py` 実装 + ユニットテスト
 - `graph/csv_loader.py` 実装 + ユニットテスト
 - `IngestionPipeline` を CSV 出力モードにリファクタ（Embedding コードを削除）
@@ -458,7 +460,7 @@ python graphrag.py embed --reembed
 ### A. ノード投入（Method 例）
 
 ```cypher
-:auto UNWIND $rows AS row
+UNWIND $rows AS row
 CALL {
   WITH row
   MERGE (n:Method {id: row.id})
@@ -478,7 +480,7 @@ CALL {
 ### B. エッジ投入（CALLS 例）
 
 ```cypher
-:auto UNWIND $rows AS row
+UNWIND $rows AS row
 CALL {
   WITH row
   MATCH (a:Method {id: row.source_id}), (b:Method {id: row.target_id})
