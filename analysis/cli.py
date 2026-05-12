@@ -112,44 +112,40 @@ def cmd_record_section(*, db_dir: Path, run_id: str, section_id: str,
                        model: str | None = None,
                        tokens_in: int | None = None,
                        tokens_out: int | None = None) -> None:
-    store = _open_store(db_dir, run_id)
-    secs = [s for s in store.list_sections(run_id) if s.id == section_id]
-    if not secs:
-        raise ValueError(f"Section {section_id} not found")
-    sec = secs[0]
-    sec.content_md = content_md
-    sec.summary_md = summary_md
-    sec.status = SectionStatus.DONE
-    sec.model = model
-    sec.tokens_in = tokens_in
-    sec.tokens_out = tokens_out
-    sec.updated_at = _now()
-    store.upsert_section(sec)
-    for ev in evidences:
-        store.insert_evidence(Evidence(
-            id=f"ev_{uuid.uuid4().hex[:12]}",
-            section_id=section_id,
-            source_type=ev["source_type"],
-            ref=ev["ref"],
-            line_range=ev.get("line_range"),
-            excerpt=ev.get("excerpt"),
-        ))
-    store.close()
+    with _open_store(db_dir, run_id) as store:
+        sec = store.get_section_by_id(section_id)
+        if sec is None:
+            raise ValueError(f"Section {section_id} not found")
+        sec.content_md = content_md
+        sec.summary_md = summary_md
+        sec.status = SectionStatus.DONE
+        sec.model = model
+        sec.tokens_in = tokens_in
+        sec.tokens_out = tokens_out
+        sec.updated_at = _now()
+        store.upsert_section(sec)
+        for ev in evidences:
+            store.insert_evidence(Evidence(
+                id=f"ev_{uuid.uuid4().hex[:12]}",
+                section_id=section_id,
+                source_type=ev["source_type"],
+                ref=ev["ref"],
+                line_range=ev.get("line_range"),
+                excerpt=ev.get("excerpt"),
+            ))
 
 
 # ---- record_failure ------------------------------------------------------
 
 def cmd_record_failure(*, db_dir: Path, run_id: str, section_id: str, error: str) -> None:
-    store = _open_store(db_dir, run_id)
-    secs = [s for s in store.list_sections(run_id) if s.id == section_id]
-    if not secs:
-        raise ValueError(f"Section {section_id} not found")
-    sec = secs[0]
-    sec.status = SectionStatus.FAILED
-    sec.error = error
-    sec.updated_at = _now()
-    store.upsert_section(sec)
-    store.close()
+    with _open_store(db_dir, run_id) as store:
+        sec = store.get_section_by_id(section_id)
+        if sec is None:
+            raise ValueError(f"Section {section_id} not found")
+        sec.status = SectionStatus.FAILED
+        sec.error = error
+        sec.updated_at = _now()
+        store.upsert_section(sec)
 
 
 # ---- report --------------------------------------------------------------

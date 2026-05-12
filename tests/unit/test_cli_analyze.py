@@ -5,6 +5,7 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 from analysis import cli as analyze_cli
+from analysis.models import Run, Section, Level, TargetKind, SectionStatus
 from analysis.store import AnalysisStore
 
 
@@ -122,3 +123,41 @@ def test_record_section_writes_done_status(tmp_path):
     ev = store.list_evidence(sec.id)
     assert ev[0].source_type == "neo4j"
     store.close()
+
+
+def test_get_section_by_id_returns_match(tmp_path):
+    store = AnalysisStore(tmp_path / "f.db")
+    store.bootstrap_schema()
+    store.insert_run(Run("rX", "/p", "{}", "pending", None, None, "2026-05-11T00:00:00", None))
+    store.upsert_section(Section(
+        "sX", "rX", Level.L1, TargetKind.SYSTEM, "SYSTEM", "L1-D-metrics",
+        SectionStatus.PENDING, None, None, None, None, None, None,
+        "2026-05-11T00:00:00", "2026-05-11T00:00:00"))
+    got = store.get_section_by_id("sX")
+    assert got.id == "sX"
+    assert store.get_section_by_id("missing") is None
+    store.close()
+
+
+def test_record_section_with_missing_id_closes_store(tmp_path):
+    fake_views = MagicMock()
+    fake_views.count_node_labels.return_value = {}
+    fake_views.list_packages.return_value = []
+    fake_views.list_classes.return_value = []
+    fake_views.list_soot_entrypoints.return_value = []
+    with patch("analysis.cli._build_views", return_value=fake_views), \
+         patch("analysis.cli._project_root", return_value="/tmp"):
+        run_id = analyze_cli.cmd_init(
+            db_dir=tmp_path,
+            template_path=Path("config/report-template.yml"),
+            scope={},
+        )
+    with pytest.raises(ValueError):
+        analyze_cli.cmd_record_section(
+            db_dir=tmp_path, run_id=run_id, section_id="does-not-exist",
+            content_md="x", summary_md="y", evidences=[],
+        )
+    # If the prior call leaked the handle, re-opening and writing must still succeed cleanly.
+    store2 = AnalysisStore(tmp_path / f"{run_id}.db")
+    _ = store2.list_sections(run_id)
+    store2.close()

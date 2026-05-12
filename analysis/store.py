@@ -238,8 +238,16 @@ def list_evidence(self, section_id: str) -> list[Evidence]:
                      ref=r["ref"], line_range=r["line_range"], excerpt=r["excerpt"]) for r in rows]
 
 
+def get_section_by_id(self, section_id: str):
+    row = self._conn.execute(
+        "SELECT * FROM section WHERE id = ?", (section_id,)
+    ).fetchone()
+    return _row_to_section(row) if row else None
+
+
 AnalysisStore.upsert_section = upsert_section
 AnalysisStore.get_section = get_section
+AnalysisStore.get_section_by_id = get_section_by_id
 AnalysisStore.list_sections = list_sections
 AnalysisStore.insert_evidence = insert_evidence
 AnalysisStore.list_evidence = list_evidence
